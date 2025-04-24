@@ -50,7 +50,7 @@ def upgrade() -> None:
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('title', sa.String(), nullable=True),
         sa.Column('description', sa.String(), nullable=True),
-        sa.Column('image_url', sa.String(), nullable=False),
+        sa.Column('image_url', sa.JSON(), nullable=False),
         sa.Column('author_id', sa.Integer(), nullable=False),
         sa.Column('location', Geometry(geometry_type='POINT', srid=4326), nullable=True),
         sa.Column('created_at', sa.DateTime(), nullable=True),

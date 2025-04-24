@@ -1,6 +1,24 @@
-version: '3.8'
-
 services:
+
+  # nn-api:
+  #   build:
+  #     context: ./backend/instamap-nn-api
+  #     dockerfile: Dockerfile
+  #   ports:
+  #     - "5000:5000"
+  #   deploy:
+  #     resources:
+  #       reservations:
+  #         devices:
+  #           - driver: nvidia
+  #             count: 1
+  #             capabilities: [gpu]
+  #   environment:
+  #     - NVIDIA_VISIBLE_DEVICES=all
+  #   volumes:
+  #     - ./backend/instamap-nn-api:/app
+
+
   postgres:
     build:
       context: ./backend
@@ -13,29 +31,129 @@ services:
       - POSTGRES_USER=instamaps
       - POSTGRES_PASSWORD=instamaps
       - POSTGRES_DB=instamaps
+      - PGDATA=/var/lib/postgresql/data/pgdata
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U instamaps"]
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      - app-network
 
-  backend:
+  minio:
+    image: minio/minio:latest
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    environment:
+      - MINIO_ROOT_USER=instamap_admin
+      - MINIO_ROOT_PASSWORD=strong_password_123
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  # minio-init:
+  #   image: minio/mc:latest
+  #   container_name: minio-init
+  #   depends_on:
+  #     minio:
+  #       condition: service_healthy
+  #   entrypoint: >
+  #     /bin/sh -c "
+  #       sleep 5;
+  #       mc config host add myminio http://minio:9000 instamap_admin strong_password_123;
+  #       mc mb myminio/images --ignore-existing;
+  #       mc anonymous set public myminio/images;
+  #     "
+  #   networks:
+  #     - app-network
+
+
+  # web:
+  #   image: nginx:latest
+  #   container_name: html_site
+  #   ports:
+  #     - "80:80"
+  #   volumes:
+  #     - ./html:/usr/share/nginx/html:ro
+  #   restart: always
+
+  image-service:
     build:
-      context: ./backend/instamap-core-api
+      context: ./backend/image-service
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
-    volumes:
-      - ./backend/instamap-core-api:/app
+      - "8001:8001"
     environment:
-      - POSTGRES_SERVER=postgres
-      - POSTGRES_USER=instamaps
-      - POSTGRES_PASSWORD=instamaps
-      - POSTGRES_DB=instamaps
-      - SECRET_KEY=your-secret-key-here
+      - MINIO_HOST=minio
+      - MINIO_PORT=9000
+      - MINIO_ACCESS_KEY=instamap_admin
+      - MINIO_SECRET_KEY=strong_password_123
+      - MINIO_BUCKET_NAME=images
     depends_on:
-      postgres:
+      minio:
         condition: service_healthy
+      
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    volumes:
+      - ./backend/image-service:/app
+    networks:
+      - app-network
+
+  # backend:
+  #   build:
+  #     context: ./backend/instamap-core-api
+  #     dockerfile: Dockerfile
+  #   ports:
+  #     - "8000:8000"
+  #   environment:
+  #     - PGHOST=postgres
+  #     - PGUSER=instamaps
+  #     - PGPASSWORD=instamaps
+  #     - POSTGRES_SERVER=postgres
+  #     - POSTGRES_USER=instamaps
+  #     - POSTGRES_PASSWORD=instamaps
+  #     - POSTGRES_DB=instamaps
+  #     - DATABASE_URL=postgresql://instamaps:instamaps@postgres:5432/instamaps
+  #     - SECRET_KEY=your-super-secret-key-here
+  #     - IMAGE_SERVICE_URL=http://image-service:8001
+  #     - MINIO_URL=http://minio:9000
+  #     - MINIO_ACCESS_KEY=instamap_admin
+  #     - MINIO_SECRET_KEY=strong_password_123
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     image-service:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 3
+  #     start_period: 40s
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./backend/instamap-core-api:/app
+  #   networks:
+  #     - app-network
 
 volumes:
   postgres_data:
+    driver: local
+  minio_data:
+    driver: local
+
+networks:
+  app-network:
+    driver: bridge

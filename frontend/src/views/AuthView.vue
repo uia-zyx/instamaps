@@ -69,6 +69,7 @@ async function handleRegister({
   align-items: center;
   padding: 24px;
   flex-direction: column;
+  height: 100%;
 }
 
 .auth-container {
@@ -81,6 +82,7 @@ async function handleRegister({
   backdrop-filter: blur(12px);
   border: 1.5px solid var(--border-color);
   transition: box-shadow 0.2s, border 0.2s;
+ 
 }
 .auth-container:hover {
   box-shadow: 0 8px 32px rgba(79, 70, 229, 0.16), 0 2px 12px rgba(0, 0, 0, 0.1);

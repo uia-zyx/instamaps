@@ -1,23 +1,9 @@
 <template>
   <div class="profile-page container">
+    <MapLocationPicker v-show="showMapPicker" @select-location="handleLocationSelect" />
     <div v-if="profileUser" class="profile-content">
       <div class="profile-header">
         <ProfileCard :user="profileUser" />
-
-        <div class="profile-stats">
-          <div class="stat-item">
-            <span class="stat-value">{{ profileUser.followers }}</span>
-            <span class="stat-label">{{ $t("app.followers") }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value">{{ profileUser.following }}</span>
-            <span class="stat-label">{{ $t("app.following") }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value">{{ userPosts.length }}</span>
-            <span class="stat-label">{{ $t("app.posts") }}</span>
-          </div>
-        </div>
 
         <div class="profile-actions" v-if="profileUser.username !== authStore.user?.username">
           <VaButton color="primary" class="follow-button">
@@ -34,7 +20,12 @@
       </div>
 
       <div class="profile-content">
-        <PhotoGrid v-if="activeTab === 'photos'" :posts="userPosts" />
+        <PhotoGrid
+          :key="keyUpdate"
+          v-if="activeTab === 'photos'"
+          :posts="profileUser.posts"
+          @add-location="openMapPicker"
+        />
         <MapContainer v-else :selected-post="selectedPost" @update-selected="onPostSelect" />
       </div>
     </div>
@@ -56,6 +47,8 @@ import PhotoGrid from "../components/profile/PhotoGrid.vue";
 import MapContainer from "../components/map/MapContainer.vue";
 import type { Post } from "../stores/post";
 
+import MapLocationPicker, { type Coordinates } from "@/components/profile/MapLocationPicker.vue";
+const keyUpdate = ref(0);
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
@@ -63,22 +56,47 @@ const postStore = usePostStore();
 const activeTab = ref("photos");
 const selectedPost = ref<Post | null>(null);
 
-const username = computed(() => route.params.username?.toString() || authStore.user?.username);
-const profileUser = computed(() => {
-  if (!username.value) return null;
-  return authStore.getUserByUsername(username.value);
-});
+const profileUser = authStore.user;
+const showMapPicker = ref(false);
+const currentPost = ref<Post | null>(null);
 
-const userPosts = computed(() => {
-  return postStore.posts.filter((post) => post.user === profileUser.value?.username);
-});
+const openMapPicker = (post: Post) => {
+  currentPost.value = post;
+  showMapPicker.value = true;
+  console.log("Opening map picker for post:", post);
+};
+
+const handleLocationSelect = (coords: Coordinates) => {
+  if (!currentPost.value) return;
+
+  postStore
+    .fetchPostUpdate({
+      id: currentPost.value.id,
+      location: {
+        type: "Point",
+        coordinates: [coords.lng, coords.lat],
+      },
+    })
+    .then(() => {
+      keyUpdate.value = keyUpdate.value + 1;
+    });
+
+  showMapPicker.value = false;
+  currentPost.value = null;
+  // Здесь можно обработать выбранные координаты
+  console.log("Selected coordinates:", coords);
+};
+
+// const userPosts = computed(() => {
+//   return postStore.posts.filter((post) => post.user === profileUser.value?.username);
+// });
 
 function onPostSelect(post: Post) {
   selectedPost.value = post;
 }
 
 onMounted(() => {
-  if (!username.value && !authStore.isAuthenticated) {
+  if (!profileUser && !authStore.isAuthenticated) {
     // Редирект на страницу входа, если пользователь не авторизован
     router.push("/auth");
   }

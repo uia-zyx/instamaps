@@ -2,53 +2,79 @@
   <section class="map-container">
     <div id="map" ref="mapContainer"></div>
     <MapOverlay v-if="selectedPost" :post="selectedPost" />
+    <div v-if="isLoading" class="loading">Загрузка...</div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from "vue";
+import { ref, onMounted, onUnmounted, watch, computed } from "vue";
 import MapOverlay from "./MapOverlay.vue";
-import type { Map } from "maplibre-gl";
+import type { Map, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { usePostStore } from "../../stores/post";
-import { type Post } from "../../stores/post";
+
 import { showToast } from "../../utils/toast";
 import { useRouter } from "vue-router";
+import { usePostStore, type Post, type PostFilters } from "@/stores/post";
+import { storeToRefs } from "pinia";
 
-const postStore = usePostStore();
 const mapContainer = ref<HTMLElement | null>(null);
 let map: Map | null = null;
+const markers = ref<Marker[]>([]); // Храним маркеры для очистки
 const router = useRouter();
+const currentPage = ref(1);
+const limit = ref(20);
+
+// Реактивные переменные для фильтров
+const searchTitle = ref<string>("");
+const bboxFilter = ref<string | null>(null);
+const postStore = usePostStore();
+const { posts, totalCount, isLoading,   totalPages } =  storeToRefs(postStore);
+// Вычисляемый offset
+const offset = computed(() => (currentPage.value - 1) * limit.value);
 
 const props = defineProps<{
   selectedPost: Post | null;
   staticMode?: boolean;
 }>();
+
 const emit = defineEmits<{
   (e: "update-selected", post: Post): void;
 }>();
 
+// Типизация Post (должна соответствовать API)
+
+// Очистка маркеров
+function clearMarkers() {
+  markers.value.forEach((marker) => marker.remove());
+  markers.value = [];
+}
+
+// Создание маркера
 function createMarker(post: Post) {
-  if (!post.location || !post.image) return;
+  if (!post.location || !map) return;
 
   const el = document.createElement("div");
   el.className = "custom-marker";
-  el.style.width = "48px";
-  el.style.height = "48px";
+  el.style.width = "35px";
+  el.style.height = "35px";
   el.style.borderRadius = "50%";
   el.style.overflow = "hidden";
   el.style.boxShadow = "0 2px 8px rgba(0,0,0,0.15)";
   el.style.border = "2px solid #fff";
   el.style.background = "#fff";
   el.style.cursor = "pointer";
+  el.style.display = "flex";
+  el.style.alignItems = "center";
+  el.style.justifyContent = "center";
 
-  const img = document.createElement("img");
-  img.src = post.image;
-  img.alt = post.title;
-  img.style.width = "100%";
-  img.style.height = "100%";
-  img.style.objectFit = "cover";
-  el.appendChild(img);
+  // Векторная иконка (например, marker-pin)
+  const svg = `
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="#007aff" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 2C8.13 2 5 5.13 5 9C5 13.25 12 22 12 22C12 22 19 13.25 19 9C19 5.13 15.87 2 12 2ZM12 11.5C10.62 11.5 9.5 10.38 9.5 9C9.5 7.62 10.62 6.5 12 6.5C13.38 6.5 14.5 7.62 14.5 9C14.5 10.38 13.38 11.5 12 11.5Z"/>
+    </svg>
+  `;
+
+  el.innerHTML = svg;
 
   el.addEventListener("click", () => {
     if (!props.staticMode) {
@@ -59,11 +85,40 @@ function createMarker(post: Post) {
     }
   });
 
-  return new (window as any).maplibregl.Marker({ element: el })
-    .setLngLat([post.location.lng, post.location.lat])
-    .addTo(map!);
+  const marker = new (window as any).maplibregl.Marker({ element: el })
+    .setLngLat([post.location.coordinates[0], post.location.coordinates[1]])
+    .addTo(map);
+
+  markers.value.push(marker);
 }
 
+// Получение постов с фильтрами
+async function fetchPostsWithFilters() {
+  try {
+    const filters: PostFilters = {
+      title: searchTitle.value || undefined,
+      bbox: bboxFilter.value
+        ? (bboxFilter.value.split(",").map(Number) as [number, number, number, number])
+        : undefined,
+      offset: offset.value,
+      limit: limit.value,
+    };
+
+    await postStore.fetchPosts(filters);
+    // Обновляем маркеры
+    clearMarkers();
+    posts.value.forEach((post) => {
+      if (post.location) {
+        createMarker(post);
+      }
+    });
+  } catch (err) {
+    showToast("Ошибка при загрузке постов", "error");
+  }
+}
+
+ 
+// Настройка карты
 function setupMap() {
   if (!mapContainer.value) return;
   import("maplibre-gl").then((maplibregl) => {
@@ -74,27 +129,49 @@ function setupMap() {
         style: "https://demotiles.maplibre.org/style.json",
         center:
           props.staticMode && props.selectedPost?.location
-            ? [props.selectedPost.location.lng, props.selectedPost.location.lat]
+            ? [
+                props.selectedPost.location!.coordinates[0],
+                props.selectedPost.location!.coordinates[1],
+              ]
             : [0, 0],
         zoom: props.staticMode ? 10 : 2,
         interactive: !props.staticMode,
       });
+
       if (!props.staticMode) {
         map.addControl(new maplibregl.NavigationControl());
       }
+
       map.on("load", () => {
         if (props.staticMode && props.selectedPost) {
           createMarker(props.selectedPost);
-          map?.setCenter([props.selectedPost.location!.lng, props.selectedPost.location!.lat]);
+          map?.setCenter([
+            props.selectedPost.location!.coordinates[0],
+            props.selectedPost.location!.coordinates[1],
+          ]);
           map?.setZoom(10);
         } else {
-          postStore.posts.forEach((post) => {
-            if (post.location && post.image) {
-              createMarker(post);
-            }
-          });
+          // Начальная загрузка постов
+          fetchPostsWithFilters();
         }
       });
+
+      // Обновление постов при перемещении карты
+      if (!props.staticMode) {
+        map.on("moveend", () => {
+          const bounds = map?.getBounds();
+          if (bounds) {
+            const min_lon = bounds.getWest();
+            const min_lat = bounds.getSouth();
+            const max_lon = bounds.getEast();
+            const max_lat = bounds.getNorth();
+            bboxFilter.value = `${min_lon},${min_lat},${max_lon},${max_lat}`;
+            currentPage.value = 1; // Сбрасываем на первую страницу
+            fetchPostsWithFilters();
+          }
+        });
+      }
+
       window.addEventListener("resize", () => map?.resize());
     } catch (error) {
       showToast("Failed to load map", "error");
@@ -106,11 +183,12 @@ onMounted(setupMap);
 
 watch(
   () => props.selectedPost,
-  (newVal, oldVal) => {
+  (newVal) => {
     if (props.staticMode && map && newVal && newVal.location) {
-      map.setCenter([newVal.location.lng, newVal.location.lat]);
+      map.setCenter([newVal.location!.coordinates[0], newVal.location!.coordinates[1]]);
       map.setZoom(10);
-      // Можно добавить пересоздание маркера, если нужно
+      clearMarkers();
+      createMarker(newVal);
     }
   }
 );
@@ -165,6 +243,28 @@ onUnmounted(() => {
   transform: scale(1.15);
   z-index: 11;
   box-shadow: 0 0 0 4px var(--va-primary), 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+.loading,
+.error {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 8px 16px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  z-index: 3;
+}
+
+.pagination {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 4px;
+  z-index: 3;
 }
 
 @media (max-width: 768px) {

@@ -6,33 +6,18 @@
     </div>
     <div v-else class="grid">
       <div v-for="post in posts" :key="post.id" class="grid-item">
-        <div class="image-container" @click="openImage(post)">
-          <img
-            :src="post.image"
-            :alt="post.description"
-            loading="lazy"
-            decoding="async"
-            class="post-image"
-          />
-          <div class="overlay">
-            <div class="stats">
-              <span class="stat">
-                <VaIcon name="favorite" />
-                {{ post.likesCount }}
-              </span>
-              <span class="stat">
-                <VaIcon name="comment" />
-                {{ post.comments?.length || 0 }}
-              </span>
-            </div>
-          </div>
-        </div>
+        <PhotoCart
+          :post="post"
+          @open-image="openImage"
+          @add-location="$emit('add-location', $event)"
+        />
       </div>
     </div>
+
     <FullscreenImage
       v-model="isFullscreen"
-      :src="selectedImage?.image || ''"
-      :alt="selectedImage?.description || ''"
+      :src="API_URL + selectedImage?.thumb_url || ''"
+      :alt="''"
     />
   </div>
 </template>
@@ -40,9 +25,11 @@
 <script setup lang="ts">
 import { VaIcon } from "vuestic-ui";
 import { ref } from "vue";
-import type { Post } from "../../stores/post";
+import type { ImagePost, Post } from "../../stores/post";
 import { useRouter } from "vue-router";
 import FullscreenImage from "../common/FullscreenImage.vue";
+import { API_URL } from "@/config";
+import PhotoCart from "./PhotoCard.vue";
 
 const props = defineProps<{
   posts: Post[];
@@ -50,9 +37,13 @@ const props = defineProps<{
 
 const router = useRouter();
 const isFullscreen = ref(false);
-const selectedImage = ref<Post | null>(null);
+const selectedImage = ref<ImagePost | null>(null);
 
-function openImage(post: Post) {
+defineEmits<{
+  (e: "add-location", post: Post): void;
+}>();
+
+function openImage(post: ImagePost) {
   // При клике сначала показываем во весь экран
   selectedImage.value = post;
   isFullscreen.value = true;
@@ -79,61 +70,11 @@ function openImage(post: Post) {
 
 .grid-item {
   position: relative;
-  height: 280px;
+
   overflow: hidden;
   border-radius: 8px;
   transition: transform 0.2s;
-
-  @media (max-width: 768px) {
-    height: 220px;
-  }
-
-  &:hover {
-    transform: scale(1.02);
-
-    .overlay {
-      opacity: 1;
-    }
-  }
-}
-
-.image-container {
-  width: 100%;
-  height: 100%;
-  position: relative;
-}
-
-.post-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.stats {
-  display: flex;
-  gap: 24px;
-  color: white;
-  font-size: 1.1rem;
-}
-
-.stat {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+ 
 }
 
 .no-photos {

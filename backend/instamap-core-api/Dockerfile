@@ -6,26 +6,24 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y \
     gcc \
     libpq-dev \
-    gdal-bin \
-    libgdal-dev \
+    curl \
     netcat-traditional \
+    postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
-# Установка poetry
-RUN pip install poetry
+# Очистка кеша pip и __pycache__
+RUN find / -type d -name __pycache__ -exec rm -r {} + 2>/dev/null || true && \
+    find / -type f -name "*.pyc" -delete
 
-# Копирование файлов зависимостей
-COPY pyproject.toml poetry.lock ./
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Установка зависимостей
-RUN poetry config virtualenvs.create false \
-    && poetry install --no-interaction --no-ansi
-
-# Копирование исходного кода
 COPY . .
 
-# Делаем скрипт запуска исполняемым
+# Делаем скрипты исполняемыми
 RUN chmod +x /app/scripts/start.sh
 
-# Запуск приложения через скрипт
+ENV PYTHONPATH=/app \
+    PYTHONUNBUFFERED=1
+
 CMD ["/app/scripts/start.sh"]

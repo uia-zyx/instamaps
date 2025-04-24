@@ -2,37 +2,17 @@ import { defineStore } from "pinia";
 import axios from "axios";
 import { ref } from "vue";
 import { showToast } from "../utils/toast";
+import { API_URL } from "@/config";
+import type { Post } from "./post";
 
 export interface User {
   id: string;
   username: string;
   email: string;
-  avatar?: string;
+  avatar_url?: string;
   bio?: string;
-  joinDate?: string;
-  followers?: number;
-  following?: number;
-  location?: string;
-  social?: {
-    instagram?: string;
-    twitter?: string;
-    website?: string;
-  };
-  equipment?: {
-    cameras?: string[];
-    lenses?: string[];
-  };
-  stats?: {
-    totalLikes?: number;
-    totalComments?: number;
-    totalViews?: number;
-  };
-  preferences?: {
-    emailNotifications?: boolean;
-    pushNotifications?: boolean;
-    language?: string;
-    theme?: string;
-  };
+  posts: Post[];
+  created_at: string;
 }
 
 export const useAuthStore = defineStore("auth", () => {
@@ -42,57 +22,101 @@ export const useAuthStore = defineStore("auth", () => {
   const isLoading = ref(false);
   const error = ref<string | null>(null);
 
-  async function fetchUsers() {
-    isLoading.value = true;
-    error.value = null;
-    try {
-      const response = await axios.get("/data/users.json");
-      users.value = response.data.users.items || [];
+  // async function fetchUsers() {
+  //   isLoading.value = true;
+  //   error.value = null;
+  //   try {
+  //     const response = await axios.get("/data/users.json");
+  //     users.value = response.data.users.items || [];
 
-      // Если есть только базовый список, пробуем загрузить детальную информацию
-      for (let i = 0; i < users.value.length; i++) {
-        try {
-          const detailResponse = await axios.get(`/data/users/${users.value[i].id}.json`);
-          users.value[i] = { ...users.value[i], ...detailResponse.data };
-        } catch {
-          // Если детальной информации нет, оставляем базовую
-          console.log(`Detailed info not found for user ${users.value[i].id}`);
-        }
+  //     // Если есть только базовый список, пробуем загрузить детальную информацию
+  //     for (let i = 0; i < users.value.length; i++) {
+  //       try {
+  //         const detailResponse = await axios.get(`/data/users/${users.value[i].id}.json`);
+  //         users.value[i] = { ...users.value[i], ...detailResponse.data };
+  //       } catch {
+  //         // Если детальной информации нет, оставляем базовую
+  //         console.log(`Detailed info not found for user ${users.value[i].id}`);
+  //       }
+  //     }
+  //   } catch (err) {
+  //     error.value = "Ошибка при загрузке пользователей";
+  //     console.error("Error fetching users:", err);
+  //     users.value = []; // Инициализируем пустым массивом в случае ошибки
+  //   } finally {
+  //     isLoading.value = false;
+  //   }
+  // }
+
+  //Получить текущего пользователя. /users/me
+
+  async function getCurrentUser() {
+    isLoading.value = true;
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      isLoading.value = false;
+      return null;
+    }
+
+    try {
+      const response = await fetch(API_URL + "/api/v1/auth/users/me", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error("Ошибка получения данных пользователя");
       }
-    } catch (err) {
-      error.value = "Ошибка при загрузке пользователей";
-      console.error("Error fetching users:", err);
-      users.value = []; // Инициализируем пустым массивом в случае ошибки
+
+      if (response.status !== 200) {
+        return null;
+      }
+
+      const data = await response.json();
+      user.value = data;
+      isAuthenticated.value = true;
+    } catch (error) {
+      showToast("Ошибка получения данных пользователя", "error");
     } finally {
       isLoading.value = false;
     }
   }
 
   async function login(email: string, password: string) {
-    try {
-      if (!users.value || users.value.length === 0) {
-        await fetchUsers();
-      }
-      const mockUser = users.value?.find((u) => u.email === email);
-      if (mockUser) {
-        user.value = mockUser;
-        isAuthenticated.value = true;
-        showToast("Успешный вход", "success");
-        return true;
-      }
-      throw new Error("Пользователь не найден");
-    } catch (error) {
-      showToast("Ошибка входа", "error");
+    const formData = new FormData();
+    formData.append("username", email);
+    formData.append("password", password);
+
+    const response = await fetch(API_URL + "/api/v1/auth/login", {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      throw new Error("Ошибка входа: неверный логин или пароль");
       return false;
     }
+
+    if (response.status != 200) {
+      showToast("Неверный логин или пароль", "error");
+      return false;
+    }
+
+    isAuthenticated.value = true;
+    showToast("Успешный вход", "success");
+
+    const data = await response.json();
+    await localStorage.setItem("token", data.access_token);
+
+    await getCurrentUser(); // Получаем текущего пользователя после успешного входа
+    return true;
   }
 
   async function register(username: string, email: string, password: string) {
     try {
-      if (!users.value || users.value.length === 0) {
-        await fetchUsers();
-      }
-
       if (users.value?.some((u) => u.email === email || u.username === username)) {
         throw new Error("Пользователь с таким email или именем уже существует");
       }
@@ -138,7 +162,6 @@ export const useAuthStore = defineStore("auth", () => {
 
   function getUserByUsername(username: string): User | undefined {
     if (!users.value || users.value.length === 0) {
-      fetchUsers();
       return undefined;
     }
     return users.value.find((u) => u.username === username);
@@ -154,6 +177,6 @@ export const useAuthStore = defineStore("auth", () => {
     register,
     logout,
     getUserByUsername,
-    fetchUsers,
+    getCurrentUser,
   };
 });

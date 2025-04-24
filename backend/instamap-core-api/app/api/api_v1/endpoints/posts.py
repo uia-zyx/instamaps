@@ -13,7 +13,6 @@ def read_posts(
     db: Session = Depends(deps.get_db),
     skip: int = 0,
     limit: int = 100,
-    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """
     Получить список постов.
@@ -44,7 +43,6 @@ def read_posts_by_location(
     distance: float = Query(1000, description="Радиус поиска в метрах"),
     skip: int = 0,
     limit: int = 100,
-    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """
     Получить посты в заданном радиусе от точки.
@@ -66,7 +64,6 @@ def read_posts_by_tags(
     tags: List[str] = Query(..., description="Список тегов для поиска"),
     skip: int = 0,
     limit: int = 100,
-    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """
     Получить посты по тегам.
@@ -79,7 +76,6 @@ def read_post(
     *,
     db: Session = Depends(deps.get_db),
     id: int,
-    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """
     Получить пост по ID.

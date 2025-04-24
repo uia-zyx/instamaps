@@ -1,11 +1,20 @@
 <template>
   <VaCard class="map-overlay" v-if="post" @click="goToPost" :class="{ clickable: !staticMode }">
     <VaCardTitle>{{ post.title }}</VaCardTitle>
-    <VaCardContent>
-      <p class="location-text">
-        <VaIcon name="place" />
-        {{ post.location?.name }}
-      </p>
+
+
+    <VaCardContent v-if="post.place_name">
+   
+    <div class="images-container">
+      <img
+        v-for="(image, index) in post.images.slice(0, 12)"
+        :key="image.id"
+        :src="API_URL + image.thumb_url"
+        alt="Post image"
+        class="post-image"
+      />
+    </div>
+      <p class="location-text">   {{ post.place_name }}</p>
     </VaCardContent>
   </VaCard>
 </template>
@@ -14,6 +23,7 @@
 import { VaCard, VaCardTitle, VaCardContent, VaIcon } from "vuestic-ui";
 import { type Post } from "../../stores/post";
 import { useRouter } from "vue-router";
+import { API_URL } from "@/config";
 
 const router = useRouter();
 const props = defineProps<{
@@ -29,11 +39,24 @@ const goToPost = () => {
 </script>
 
 <style scoped lang="scss">
+.images-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.post-image {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 4px;
+}
 .map-overlay {
   background: rgba(var(--va-background-primary-rgb), 0.9);
   backdrop-filter: blur(8px);
   box-shadow: var(--shadow);
-  min-width: 200px;
+  padding: 10px;
 }
 
 .clickable {

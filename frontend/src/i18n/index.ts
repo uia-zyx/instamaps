@@ -3,6 +3,8 @@ import { createI18n } from "vue-i18n";
 const messages = {
   en: {
     app: {
+       views: "Views",
+      share: "Share",
       searchPhotos: "Search photos",
       title: "PhotoStream",
       login: "Login",
@@ -77,6 +79,8 @@ const messages = {
   },
   ru: {
     app: {
+      views:"Просмотры",
+      share: "Поделиться",
       searchPhotos: "Поиск фото",
       title: "PhotoStream",
       login: "Войдите",

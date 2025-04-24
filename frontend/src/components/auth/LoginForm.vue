@@ -65,7 +65,6 @@ async function submit() {
   isSubmitting.value = true;
   try {
     emit("submit", { ...form.value });
-    showToast(t("app.loginSuccess"), "success");
   } catch {
     showToast(t("app.loginError"), "error");
   } finally {

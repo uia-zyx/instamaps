@@ -2,12 +2,16 @@
   <div class="profile-card">
     <div class="profile-header">
       <div class="avatar-container">
-        <img :src="user.avatar" :alt="user.username" class="avatar" />
+        <img :src="user.avatar_url" v-if="user.avatar_url" :alt="user.username" class="avatar" />
+          <div v-else class="avatar-placeholder"  >
+          {{ user.username.charAt(0).toUpperCase() }}
+        </div>
+        
       </div>
       <div class="profile-info">
         <h2 class="username">{{ user.username }}</h2>
         <p class="bio">{{ user.bio || $t("app.profileBio") }}</p>
-        <p class="join-date">{{ $t("app.joinedOn") }}: {{ formatDate(user.joinDate) }}</p>
+        <p class="join-date">{{ $t("app.joinedOn") }}: {{ formatDate(user.created_at) }}</p>
       </div>
     </div>
   </div>
@@ -35,6 +39,18 @@ function formatDate(dateString?: string) {
   box-shadow: var(--shadow);
 }
 
+.avatar-placeholder {
+  width: 80px;
+  height: 80px;
+  border-radius: 100%;
+  background-color: var(--primary-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: bold;
+  font-size: 18px;
+}
 .profile-header {
   display: flex;
   gap: 24px;

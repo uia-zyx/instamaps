@@ -17,11 +17,12 @@
 import { useRoute } from "vue-router";
 import { useAuthStore } from "../../stores/auth";
 import { VaIcon } from "vuestic-ui";
+import { computed } from "vue";
 
 const route = useRoute();
 const authStore = useAuthStore();
 
-const navigationItems = [
+const navigationItems = computed(() => [
   { path: "/search", icon: "search", label: "app.search" },
   { path: "/map", icon: "place", label: "app.map" },
   { path: "/feed", icon: "dashboard", label: "app.feed" },
@@ -30,7 +31,7 @@ const navigationItems = [
     icon: authStore.isAuthenticated ? "person" : "login",
     label: authStore.isAuthenticated ? "app.profile" : "app.login",
   },
-];
+]);
 </script>
 
 <style scoped lang="scss">

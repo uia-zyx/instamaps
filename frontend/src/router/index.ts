@@ -51,9 +51,18 @@ const router = createRouter({
 router.beforeEach((to, from, next) => {
   const authStore = useAuthStore();
 
-  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+  // Если пользователь авторизован и пытается зайти на /auth, редиректим на профиль
+  if (to.name === "auth" && authStore.isAuthenticated) {
+    // Предполагается, что у authStore есть информация о текущем пользователе
+    const username = authStore.user?.username || "me"; // Используйте реальный username или заглушку
+    next({ name: "profile", params: { username } });
+  }
+  // Если маршрут требует авторизации и пользователь не авторизован, редиректим на /auth
+  else if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     next("/auth");
-  } else {
+  }
+  // В остальных случаях продолжаем навигацию
+  else {
     next();
   }
 });

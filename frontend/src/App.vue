@@ -2,24 +2,22 @@
   <div class="app-layout" :class="{ dark: themeStore.isDarkMode }">
     <AppHeader />
     <main class="flex flex-col min-h-screen">
-      <Transition name="fade" mode="out-in">
-        <RouterView v-slot="{ Component }">
-          <template v-if="Component">
-            <Suspense>
-              <template #default>
-                <div class="page-content">
-                  <component :is="Component" />
-                </div>
-              </template>
-              <template #fallback>
-                <div class="loading-container">
-                  <va-progress-circle indeterminate color="primary" />
-                </div>
-              </template>
-            </Suspense>
-          </template>
-        </RouterView>
-      </Transition>
+      <RouterView v-slot="{ Component }">
+        <Transition name="fade" mode="out-in">
+          <Suspense v-if="Component">
+            <template #default>
+              <div class="page-content">
+                <component :is="Component" />
+              </div>
+            </template>
+            <template #fallback>
+              <div class="loading-container">
+                <va-progress-circle indeterminate color="primary" />
+              </div>
+            </template>
+          </Suspense>
+        </Transition>
+      </RouterView>
     </main>
     <AppFooter />
     <MobileNavigation />
@@ -41,11 +39,9 @@ const themeStore = useThemeStore();
 const authStore = useAuthStore();
 const postStore = usePostStore();
 const route = useRoute();
-
+authStore.getCurrentUser();
 // Загружаем данные при старте приложения
-onMounted(async () => {
-  await Promise.all([authStore.fetchUsers(), postStore.fetchPosts()]);
-});
+onMounted(async () => {});
 
 // Следим за изменениями маршрута для обновления заголовка страницы
 watch(
@@ -68,6 +64,7 @@ watch(
 }
 
 .page-content {
+  height: auto;
   min-height: calc(100vh - var(--header-height) - var(--footer-height));
   padding: var(--content-padding);
 }

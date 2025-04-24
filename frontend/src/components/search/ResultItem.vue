@@ -2,7 +2,7 @@
   <div class="result-item">
     <div class="image-container" @click="openImage">
       <img
-        :src="post.image"
+        :src="API_URL + post.thumb_url"
         :alt="post.title"
         loading="lazy"
         decoding="async"
@@ -37,7 +37,7 @@
         </VaChip>
       </div>
     </div>
-    <FullscreenImage v-model="isFullscreen" :src="post.image" :alt="post.title" />
+    <FullscreenImage v-model="isFullscreen" :src="API_URL + post.thumb_url" :alt="post.title" />
   </div>
 </template>
 
@@ -47,6 +47,7 @@ import { type Post } from "../../stores/post";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import FullscreenImage from "../common/FullscreenImage.vue";
+import { API_URL } from "@/config";
 
 const props = defineProps<{
   post: Post;

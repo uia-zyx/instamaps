@@ -1,2 +1,41 @@
 merged.md
 scriptGenerate.js
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.env
+venv/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# MinIO
+.minio.sys/
+minio_data/
+
+# Media files
+media/
+uploads/
+static/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# Docker
+.docker/
+
+# Node
+node_modules/
+dist/
+.DS_Store

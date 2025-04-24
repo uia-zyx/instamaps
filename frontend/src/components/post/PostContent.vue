@@ -6,7 +6,7 @@
     <div class="post-content-options">
       <VaIcon name="favorite" color="white" ></VaIcon>
 
-      <VaButton
+      <!-- <VaButton
         preset="plain"
         color="primary"
         class="toggle-comments"
@@ -17,7 +17,7 @@
             ? $t("app.hideComments")
             : $t("app.comments") + ` (${post.comments.length})`
         }}
-      </VaButton>
+      </VaButton> -->
     </div>
   </div>
 </template>

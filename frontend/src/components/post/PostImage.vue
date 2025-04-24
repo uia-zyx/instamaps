@@ -1,22 +1,25 @@
 <template>
-  <div class="post-image-container" :class="{ loading }">
-    <ImageSkeleton v-if="loading" />
+  <div class="post-image-container">
+    <ImageSkeleton v-if="!imageSrcPreview" />
     <img
-      v-show="!loading"
-      :src="src"
-      :alt="alt"
+      v-else="imageSrc"
+      :src="imageSrcPreview"
+      :alt="props.alt"
       class="post-image"
       loading="lazy"
-      decoding="async"
-      @load="handleLoad"
-      @error="handleError"
-      @click="isFullscreen = true"
+      @click="isFullscreen = true;fetchImage(props.full_url, false)" 
     />
     <div v-if="error" class="error-overlay">
       <VaIcon name="broken_image" />
-      <p>{{ $t("app.imageLoadError") }}</p>
+      <p>{{ $t("app.imageLoadError") }}: {{ props.preview_url }}</p>
     </div>
-    <FullscreenImage v-model="isFullscreen" :src="src" :alt="alt" />
+    <FullscreenImage
+     
+      v-model="isFullscreen"
+      v-if="imageSrcFull"
+      :src="imageSrcFull"
+      :alt="props.alt"
+    />
   </div>
 </template>
 
@@ -25,39 +28,61 @@ import { ref } from "vue";
 import { VaIcon } from "vuestic-ui";
 import ImageSkeleton from "../common/ImageSkeleton.vue";
 import FullscreenImage from "../common/FullscreenImage.vue";
+import { API_URL } from "@/config";
 
-defineProps<{
-  src: string;
+const props = defineProps<{
+  thumb_url?: string;
+  preview_url: string;
+  full_url: string;
   alt: string;
 }>();
 
-const loading = ref(true);
+const imageSrcPreview = ref<string | null>(null);
+const imageSrcFull = ref<string | null>(null);
 const error = ref(false);
+
+const fetchImage = async (url: string, isPreview: boolean = true) => {
+  try {
+    if (imageSrcPreview.value && (isPreview)) {
+      return;
+    }
+    if (imageSrcFull.value && (!isPreview)) {
+      return;
+    }
+
+    const response = await fetch(`${API_URL}${url}`);
+    if (!response.ok) {
+      throw new Error("Ошибка при загрузке изображения");
+    }
+    const imageUrl = response.url;
+    if (isPreview) {
+      imageSrcPreview.value = imageUrl;
+    } else {
+      imageSrcFull.value = imageUrl;
+    }
+  } catch (err) {
+    console.error("Ошибка:", err);
+    error.value = true;
+    if (isPreview) {
+      imageSrcPreview.value = null;
+    } else {
+      imageSrcFull.value = null;
+    }
+  }
+};
+
+fetchImage(props.preview_url, true);
+
 const isFullscreen = ref(false);
-
-function handleLoad() {
-  loading.value = false;
-  error.value = false;
-}
-
-function handleError() {
-  loading.value = false;
-  error.value = true;
-}
 </script>
 
 <style scoped lang="scss">
 .post-image-container {
   position: relative;
   width: 100%;
-  height: 500px;
-  border-radius: 12px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--va-background-secondary);
-
-  @media (max-width: 768px) {
-    height: 350px;
-  }
 
   &.loading {
     animation: pulse 1.5s ease-in-out infinite;
@@ -74,6 +99,11 @@ function handleError() {
   &:hover {
     transform: scale(1.02);
   }
+
+  &.low-res {
+    filter: blur(3px);
+    opacity: 0.7;
+  }
 }
 
 .error-overlay {
@@ -83,17 +113,17 @@ function handleError() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
   background: var(--va-background-primary);
   color: var(--va-text-secondary);
 
   .va-icon {
-    font-size: 48px;
+    font-size: 32px;
     opacity: 0.5;
   }
 
   p {
-    font-size: 0.9rem;
+    font-size: 0.8rem;
     opacity: 0.7;
   }
 }

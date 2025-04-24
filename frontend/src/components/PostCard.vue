@@ -2,24 +2,36 @@
   <div class="post-card" v-if="post">
     <div class="post-header">
       <RouterLink
-        :to="{ name: 'profile', params: { username: post.user } }"
+        :to="{ name: 'profile', params: { username: post.author.username } }"
         class="user-info"
-        v-if="post.user"
+        v-if="post.author"
       >
-        <img :src="userAvatar" :alt="post.user" class="user-avatar" />
-        <span class="username">{{ post.user }}</span>
+        <img
+          v-if="post.author.avatar_url"
+          :src="post.author.avatar_url"
+          :alt="post.author.username"
+          class="user-avatar"
+        />
+        <div v-else class="avatar-placeholder" :title="post.author.username">
+          {{ post.author.username.charAt(0).toUpperCase() }}
+        </div>
+        <span class="username">{{ post.author.username }}</span>
       </RouterLink>
-      <div class="post-meta">
-        <span class="post-date">{{ formatDate(post.createdAt) }}</span>
-        <span class="location" v-if="post.location?.name">
-          <VaIcon name="location_on" />
-          {{ post.location.name }}
-        </span>
-      </div>
     </div>
 
-    <PostImage :src="post.image" :alt="post.title || ''" />
-
+    <div class="images-container" :class="`image-count-${post.images?.length || 0}`">
+      <PostImage
+        v-for="image in post.images"
+        :key="image.id"
+        :alt="post.title || ''"
+        :src="image.preview_url"
+        :preview_url="image.preview_url"
+        :full_url="image.full_url"
+        :thumb_url="image.thumb_url"
+      />
+    </div>
+    <div v-if="!post.images?.length" class="no-image-placeholder">Нет изображения</div>
+    
     <div class="post-content">
       <h3>{{ post.title }}</h3>
       <p class="description">{{ post.description }}</p>
@@ -30,6 +42,23 @@
         </VaChip>
       </div>
 
+      <div class="post-meta">
+        <div class="meta-item">
+          <VaIcon name="calendar_today" size="small" />
+          <span>{{ formatDate(post.created_at) }}</span>
+        </div>
+        <div class="meta-item" v-if="post.location">
+          <VaIcon name="location_on" size="small" />
+          <span>{{ formatCoordinates(post.location.coordinates) }}</span>
+        </div>
+ 
+        <div class="meta-item">
+          <VaIcon name="visibility" size="small" />
+          <span>{{ post.views }}  </span>
+        </div>
+         
+      </div>
+
       <div class="post-actions">
         <button class="action-button like-button" @click="handleLike" :class="{ liked: isLiked }">
           <VaIcon
@@ -37,7 +66,7 @@
             :color="isLiked ? 'danger' : ''"
             class="like-icon"
           />
-          <span class="like-count">{{ post.likesCount }}</span>
+          <span class="like-count">{{ post.likes_count }}</span>
         </button>
         <button class="action-button" @click="handleComment">
           <VaIcon name="comment" />
@@ -51,7 +80,13 @@
     </div>
 
     <div v-if="showComments && post" class="comments-section">
-      <CommentsSection :post="post" />
+      <div v-for="comment in post.comments" :key="comment.id" class="comment">
+        <div class="comment-header">
+          <span class="comment-user">{{ comment.user }}</span>
+          <span class="comment-date">{{ formatDate(comment.createdAt) }}</span>
+        </div>
+        <p class="comment-text">{{ comment.text }}</p>
+      </div>
     </div>
   </div>
 </template>
@@ -63,7 +98,6 @@ import { useAuthStore } from "../stores/auth";
 import { usePostStore } from "../stores/post";
 import { showToast } from "../utils/toast";
 import PostImage from "./post/PostImage.vue";
-import CommentsSection from "./post/CommentsSection.vue";
 import type { Post } from "../stores/post";
 
 const authStore = useAuthStore();
@@ -79,11 +113,6 @@ const isAnimating = ref(false);
 const isLiked = computed(() => {
   if (!authStore.user) return false;
   return postStore.isLiked(props.post.id, authStore.user.id);
-});
-
-const userAvatar = computed(() => {
-  const user = authStore.getUserByUsername(props.post.user);
-  return user?.avatar || `https://api.dicebear.com/7.x/avatars/svg?seed=${props.post.user}`;
 });
 
 async function handleLike() {
@@ -108,12 +137,29 @@ function handleComment() {
   showComments.value = !showComments.value;
 }
 
-function formatDate(dateString: string) {
-  return new Intl.DateTimeFormat("ru-RU", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }).format(new Date(dateString));
+function formatDate(dateString: string): string {
+  try {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) {
+      throw new Error("Invalid date");
+    }
+    return new Intl.DateTimeFormat("ru-RU", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "UTC",
+    }).format(date);
+  } catch (error) {
+    return "Неверный формат даты";
+  }
+}
+
+function formatCoordinates(coordinates: [number, number]): string {
+  if (!coordinates) return "";
+  const [lat, lng] = coordinates;
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 </script>
 
@@ -124,26 +170,148 @@ function formatDate(dateString: string) {
   padding: 16px;
   margin-bottom: 24px;
   box-shadow: var(--shadow);
+  width: 100%;
+  max-width: 600px;
+}
+
+.images-container {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+
+  &.image-count-1 {
+    grid-template-columns: 1fr;
+    .post-image-container {
+      height: 400px;
+    }
+  }
+
+  &.image-count-2 {
+    grid-template-columns: repeat(2, 1fr);
+    .post-image-container {
+      height: 300px;
+    }
+  }
+
+  &.image-count-3,
+  &.image-count-4,
+  &.image-count-5,
+  &.image-count-6 {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    .post-image-container {
+      height: 150px;
+    }
+  }
+
+  &.image-count-7,
+  &.image-count-8,
+  &.image-count-9,
+  &.image-count-10 {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    .post-image-container {
+      height: 120px;
+    }
+  }
+
+  @media (max-width: 768px) {
+    &.image-count-1 {
+      .post-image-container {
+        height: 300px;
+      }
+    }
+    &.image-count-2 {
+      .post-image-container {
+        height: 200px;
+      }
+    }
+    &.image-count-3,
+    &.image-count-4,
+    &.image-count-5,
+    &.image-count-6 {
+      .post-image-container {
+        height: 120px;
+      }
+    }
+    &.image-count-7,
+    &.image-count-8,
+    &.image-count-9,
+    &.image-count-10 {
+      .post-image-container {
+        height: 100px;
+      }
+    }
+  }
+}
+
+.no-image-placeholder {
+  width: 100%;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--va-background-secondary);
+  color: var(--va-text-secondary);
+  font-size: 1rem;
+  border-radius: 12px;
+  opacity: 0.7;
 }
 
 .post-header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   margin-bottom: 12px;
 }
 
-.post-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+.user-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
-.post-date {
-  font-size: 0.9rem;
-  color: var(--primary-color);
-  opacity: 0.7;
+.avatar-placeholder {
+  width: 40px;
+  height: 40px;
+  border-radius: 100%;
+  background-color: var(--primary-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: bold;
+  font-size: 18px;
+}
+
+.post-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--va-background-secondary);
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+.meta-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--va-text-secondary);
+  opacity: 0.9;
+
+  .va-icon {
+    color: var(--primary-color);
+  }
+}
+
+.edited-mark {
+  color: var(--va-warning);
 }
 
 .user-info {
@@ -160,25 +328,9 @@ function formatDate(dateString: string) {
   }
 }
 
-.user-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
 .username {
   font-weight: 600;
   transition: color 0.2s;
-}
-
-.location {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.9rem;
-  color: var(--primary-color);
-  opacity: 0.8;
 }
 
 .post-content {
@@ -275,5 +427,33 @@ function formatDate(dateString: string) {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--border-color);
+}
+
+.comment {
+  margin-bottom: 12px;
+  padding: 8px;
+  background: var(--va-background-secondary);
+  border-radius: 8px;
+}
+
+.comment-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.comment-user {
+  font-weight: 600;
+  color: var(--primary-color);
+}
+
+.comment-date {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.comment-text {
+  line-height: 1.4;
+  color: var(--va-text-primary);
 }
 </style>

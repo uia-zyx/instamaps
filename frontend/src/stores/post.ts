@@ -1,21 +1,36 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
-import axios from "axios";
+import { ref, type Ref } from "vue";
+import axios, { AxiosError } from "axios";
+import { API_URL } from "@/config";
 
-export interface Post {
+export interface ImagePost {
   id: string;
-  userId: string;
-  user: string;
+  thumb_url: string;
+  preview_url: string;
+  full_url: string;
+}
+export type StatusPost = "draft" | "published" | "archived";
+export type LocationPost = {
+  type: "Point";
+  coordinates: [number, number];
+};
+export interface Post {
+  id: number;
+
   title: string;
-  image: string;
+  status: StatusPost;
   description?: string;
-  location?: {
-    lat: number;
-    lng: number;
-    name: string;
+  images: ImagePost[];
+  author: {
+    username: string;
+    avatar_url?: string;
   };
-  likesCount: number;
-  userLikes: { [key: string]: boolean }; // Объект для хранения лайков пользователей
+  place_name?: string;
+  location?: LocationPost;
+  views: number;
+  is_edited: boolean;
+  likes_count: number;
+  category: string;
   tags?: string[];
   comments: Array<{
     id: string;
@@ -24,66 +39,116 @@ export interface Post {
     text: string;
     createdAt: string;
   }>;
-  createdAt: string;
-  views: number;
-  metadata?: {
-    camera?: string;
-    lens?: string;
-    settings?: {
-      iso?: string;
-      aperture?: string;
-      shutterSpeed?: string;
-    };
-  };
+  created_at: string;
+}
+export interface PostResponse {
+  posts: Post[];
+  total_count: number;
+  total_pages: number;
+}
+// Типизация для фильтров
+export interface PostFilters {
+  title?: string;
+  status?: "draft" | "published" | "archived";
+  category_id?: number;
+  author_id?: number;
+  tag_ids?: number[];
+  bbox?: [number, number, number, number]; // [min_lon, min_lat, max_lon, max_lat]
+  polygon_wkt?: string;
+  offset?: number;
+  limit?: number;
 }
 
 export const usePostStore = defineStore("post", () => {
   const posts = ref<Post[]>([]);
-  const currentPost = ref<Post | null>(null);
+
   const isLoading = ref(false);
   const error = ref<string | null>(null);
+  const totalCount: Ref<number> = ref(0);
+  const totalPages: Ref<number> = ref(0);
 
-  function simulateDelay() {
-    return new Promise((resolve) => setTimeout(resolve, Math.random() * 500));
+  async function fetchPostUpdate(
+    post: {
+      id: number;
+      title?: string;
+      location?: LocationPost;
+      description?: LocationPost;
+    },
+    currentPost: Post
+  ) {
+    error.value = null;
+    try {
+      const response = await axios.put(`${API_URL}/api/v1/posts/${post.id}`, post);
+      const updatedPost = response.data || null;
+
+      if (updatedPost) {
+        currentPost = updatedPost;
+        posts.value = posts.value.map((p) => (p.id === post.id ? updatedPost : p));
+        return updatedPost;
+      }
+    } catch (err) {
+      error.value = "Ошибка при обновлении поста";
+      console.error("Error updating post:", err);
+      return null;
+    } finally {
+    }
   }
 
-  async function fetchPosts() {
+  async function fetchPosts(filters: PostFilters = {}): Promise<void> {
     isLoading.value = true;
     error.value = null;
 
     try {
-      await simulateDelay();
-      const response = await axios.get("/data/posts.json");
-      const postsData = response.data.posts.items || [];
+      // Формирование query-параметров
+      const params: Record<string, any> = {
+        title: filters.title,
+        status: filters.status,
+        category_id: filters.category_id,
+        author_id: filters.author_id,
+        tag_ids: filters.tag_ids, // Автоматически сериализуется как tag_ids[]=1&tag_ids[]=2
+        polygon_wkt: filters.polygon_wkt,
+        offset: filters.offset ?? 0,
+        limit: filters.limit ?? 20,
+      };
 
-      const detailPromises = postsData.map(async (basicPost: any) => {
-        try {
-          const detailResponse = await axios.get(`/data/posts/${basicPost.id}.json`);
-          return {
-            ...basicPost,
-            ...detailResponse.data,
-            likesCount: detailResponse.data.likes || 0,
-            userLikes: {}, // Инициализируем пустым объектом
-            comments: detailResponse.data.comments || [],
-            views: detailResponse.data.views || 0,
-            image: basicPost.image,
-          };
-        } catch (err) {
-          return {
-            ...basicPost,
-            likesCount: 0,
-            userLikes: {},
-            comments: [],
-            views: 0,
-          };
+      // Обработка bbox
+      if (filters.bbox) {
+        if (filters.bbox.length !== 4) {
+          throw new Error(
+            "bbox должен содержать ровно 4 координаты: min_lon,min_lat,max_lon,max_lat"
+          );
         }
+        params.bbox = filters.bbox.join(",");
+      }
+
+      // Выполнение запроса
+      const response = await axios.get<PostResponse>(`${API_URL}/api/v1/posts`, {
+        params,
+        paramsSerializer: (params) => {
+          // Кастомная сериализация для корректной обработки массивов
+          const searchParams = new URLSearchParams();
+          for (const [key, value] of Object.entries(params)) {
+            if (Array.isArray(value)) {
+              value.forEach((item) => searchParams.append(`${key}[]`, item.toString()));
+            } else if (value !== undefined && value !== null) {
+              searchParams.append(key, value.toString());
+            }
+          }
+          return searchParams.toString();
+        },
       });
 
-      posts.value = await Promise.all(detailPromises);
+      // Обновление реактивных переменных
+      posts.value = response.data.posts || [];
+      totalCount.value = response.data.total_count || 0;
+      totalPages.value = response.data.total_pages || 0;
     } catch (err) {
-      error.value = "Ошибка при загрузке постов";
-      console.error("Error fetching posts:", err);
+      const axiosError = err as AxiosError;
+      error.value = axiosError.response?.data?.detail || "Ошибка при загрузке постов";
+      console.error("Error fetching posts:", axiosError);
       posts.value = [];
+      totalCount.value = 0;
+      totalPages.value = 0;
     } finally {
       isLoading.value = false;
     }
@@ -92,39 +157,24 @@ export const usePostStore = defineStore("post", () => {
   async function fetchPostById(id: string) {
     isLoading.value = true;
     error.value = null;
-    currentPost.value = null;
 
     try {
-      await simulateDelay();
-
       try {
-        const response = await axios.get(`/data/posts/${id}.json`);
-        currentPost.value = {
-          ...response.data,
-          likesCount: response.data.likes || 0,
-          userLikes: {}, // Инициализируем пустым объектом
-          comments: response.data.comments || [],
-        };
-      } catch {
-        const post = posts.value.find((p) => p.id === id);
+        const response = await axios.get(`${API_URL}/api/v1/posts/${id}`);
+        const post = response.data as Post;
         if (!post) {
           error.value = "app.postNotFound";
           throw new Error("Post not found");
         }
-        currentPost.value = post;
+        return post;
+      } catch {
+        error.value = "app.postNotFound";
+        throw new Error("Post not found");
       }
-
-      if (currentPost.value) {
-        currentPost.value.views = (currentPost.value.views || 0) + 1;
-      }
-
-      return currentPost.value;
     } catch (err) {
-      if (!error.value) {
-        error.value = "app.errorLoadingPost";
-      }
-      console.error("Error fetching post:", err);
-      throw err;
+      const axiosError = err as AxiosError;
+      error.value = axiosError.response?.data?.detail || "Ошибка при загрузке поста";
+      console.error("Error fetching post by ID:", axiosError);
     } finally {
       isLoading.value = false;
     }
@@ -134,33 +184,21 @@ export const usePostStore = defineStore("post", () => {
     const post = getPostById(postId);
     if (!post) return;
 
-    await simulateDelay();
-
-    const currentLikeState = post.userLikes[userId] || false;
-
-    if (currentLikeState) {
-      // Убираем лайк
-      post.likesCount = Math.max(0, post.likesCount - 1);
-      post.userLikes[userId] = false;
-    } else {
-      // Добавляем лайк
-      post.likesCount++;
-      post.userLikes[userId] = true;
-    }
+     
   }
 
   function isLiked(postId: string, userId: string) {
     const post = getPostById(postId);
-    return post ? post.userLikes[userId] || false : false;
+    return false;
   }
 
   function getPostById(id: string) {
-    return currentPost.value?.id === id ? currentPost.value : posts.value.find((p) => p.id === id);
+    return false
   }
 
   return {
     posts,
-    currentPost,
+ 
     isLoading,
     error,
     fetchPosts,
@@ -168,5 +206,8 @@ export const usePostStore = defineStore("post", () => {
     toggleLike,
     isLiked,
     getPostById,
+    fetchPostUpdate,
+    totalCount,
+    totalPages,
   };
 });
