@@ -12,6 +12,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Настройка логирования
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
 app = FastAPI(
     debug=True,
     title=settings.PROJECT_NAME,
@@ -26,8 +33,11 @@ app.add_middleware(
         allow_headers=["*"],
     )
 
+<<<<<<< HEAD
 
 
+=======
+>>>>>>> f294ea4ff24c0512420077c7d656bb0fc9f966b2
 # Подключение роутеров
 from app.api.api_v1.api import api_router
 
@@ -41,6 +51,7 @@ async def startup_event():
 
 @app.get("/health")
 async def health_check():
+<<<<<<< HEAD
     health_status = {
         "status": "healthy",
         "details": {
@@ -77,3 +88,10 @@ async def health_check():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000 )
+=======
+    return {"status": "healthy"}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
+>>>>>>> f294ea4ff24c0512420077c7d656bb0fc9f966b2

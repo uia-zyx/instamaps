@@ -1,11 +1,15 @@
 from typing import Optional, Dict, Any, List, Union
 from pydantic_settings import BaseSettings
+ 
 from pydantic import Field, AnyHttpUrl, validator
+ 
+ 
 
 class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     PROJECT_NAME: str = "InstaMap"
     
+ 
     # CORS настройки
     # BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = []
     
@@ -40,6 +44,23 @@ class Settings(BaseSettings):
     MINIO_ACCESS_KEY: str = "minioadmin"
     MINIO_SECRET_KEY: str = "minioadmin"
     MINIO_BUCKET_NAME: str = "images"
+ 
+    # Database
+    POSTGRES_SERVER: str = "postgres"
+    POSTGRES_USER: str = "instamaps"
+    POSTGRES_PASSWORD: str = "instamaps"
+    POSTGRES_DB: str = "instamaps"
+    SQLALCHEMY_DATABASE_URI: str = Field(default="")
+
+    @validator("SQLALCHEMY_DATABASE_URI", pre=True)
+    def assemble_db_connection(cls, v: str | None, values: dict) -> str:
+        if isinstance(v, str) and v != "":
+            return v
+        return (
+            f"postgresql://{values.get('POSTGRES_USER')}:{values.get('POSTGRES_PASSWORD')}"
+            f"@{values.get('POSTGRES_SERVER')}/{values.get('POSTGRES_DB')}"
+        )
+ 
 
     class Config:
         case_sensitive = True

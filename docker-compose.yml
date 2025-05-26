@@ -90,6 +90,7 @@ services:
       context: ./backend/image-service
       dockerfile: Dockerfile
     ports:
+
       - "8001:8001"
     environment:
       - MINIO_HOST=minio
@@ -97,10 +98,10 @@ services:
       - MINIO_ACCESS_KEY=instamap_admin
       - MINIO_SECRET_KEY=strong_password_123
       - MINIO_BUCKET_NAME=images
+
     depends_on:
       minio:
         condition: service_healthy
-      
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
       interval: 30s
@@ -157,3 +158,18 @@ volumes:
 networks:
   app-network:
     driver: bridge
+=======
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+    volumes:
+      - ./backend/instamap-core-api:/app
+
+volumes:
+  postgres_data:
+    driver: local
+>>>>>>> f294ea4ff24c0512420077c7d656bb0fc9f966b2
