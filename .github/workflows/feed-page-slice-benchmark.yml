@@ -1,0 +1,27 @@
+name: Feed page slice diagnostic
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tests/benchmark_feed_page_slice.py
+      - .github/workflows/feed-page-slice-benchmark.yml
+permissions:
+  contents: read
+concurrency:
+  group: instamaps-page-slice-bench-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-postgis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare original and materialized ID window
+        run: python3 tests/benchmark_feed_page_slice.py
+      - name: Upload actual query plans
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instamaps-page-slice-benchmark
+          path: tests/page-slice-benchmark-results/
+          if-no-files-found: warn

@@ -73,6 +73,17 @@ Configure image repository/tag (or digest), optional `imagePullSecrets`, trusted
 - Optional CPU HPA only on API/frontend (`autoscaling/v2`, requires metrics-server); backend HPA requires RWX. WebSocket connections remain on their selected pod, reconnect safely through PostgreSQL notification state. PDBs are only rendered when explicitly enabled and at least 2 replicas are configured. Single replicas and local deps are not HA. Queue workers have explicit replicas/concurrency; queue-depth autoscaling (KEDA etc.) is not installed or claimed. Actual CPU/memory settings need workload measurements; none are performance claims.
 - NetworkPolicy limits API ingress to frontend pods and the explicitly configured monitor namespace, worker metrics to monitoring, and local dependency ports to this release. Frontend is the intended entry point. Enforcement requires a NetworkPolicy-capable CNI; many local clusters don't enforce policy. Egress remains open to support external DNS/DB/brokers; add explicit infrastructure-specific egress rules, TLS, backups and private networking before public use.
 
+## Map styles and 3D relief
+
+The frontend is a static Vue bundle. Map style and optional raster DEM terrain
+settings (`VITE_MAP_STYLE_URL`, `VITE_MAP_TERRAIN_URL`, `VITE_MAP_TERRAIN_ATTRIBUTION`,
+`VITE_MAP_TERRAIN_ENCODING`, `VITE_MAP_TERRAIN_MAXZOOM`, `VITE_MAP_TERRAIN_TILE_SIZE`)
+are Docker build arguments; rebuild and publish the frontend image with your public
+CORS-enabled, licensed provider and set `images.frontend.repository` and `images.frontend.tag` in the chart. Runtime pod
+environment variables do not alter the built bundle. Do not insert secret keys into
+the public frontend. Globe works without DEM; configured relief uses a separate
+native pitched Mercator mode. The chart does not host or download DEM data.
+
 ## Metrics and logs
 
 The optional `monitoring.serviceMonitor.enabled` creates four Prometheus Operator ServiceMonitors; configure your existing Operator selector/monitor namespace to pick them up. `monitoring.prometheusRule.enabled` adds release-scoped application alerts (requires ServiceMonitor). `monitoring.grafanaDashboard.enabled` creates a dashboard ConfigMap for a configured Grafana sidecar, with data source UID `instamaps-prometheus`; the chart does not install Grafana, Prometheus, CRDs or external exporters. The dashboard includes 29 real metric panels; DB/Redis/Kafka exporter panels show no data until those exporters are configured in the monitoring cluster. For default local full metrics use the Docker Compose monitoring profile, which provisions all four dependency exporters. Where several releases share Grafana/Prometheus, filter by the `instamaps_namespace`/`instamaps_release` labels emitted by ServiceMonitor before comparing their values.

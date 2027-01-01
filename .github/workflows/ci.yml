@@ -15,6 +15,12 @@ jobs:
       OTEL_TRACES_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Map reconciliation and 3D configuration unit tests
+        working-directory: frontend
+        run: node --experimental-strip-types --test tests/map-marker-reconcile.test.mjs
       - name: Generate isolated development secrets
         run: python3 infra/setup-env.py
       - name: Validate Compose
@@ -36,8 +42,6 @@ jobs:
           python3 tests/social_smoke.py
           python3 tests/engagement_smoke.py
           python3 tests/cache_smoke.py
-      - name: Real privacy-safe distributed trace
-        run: python3 tests/trace_smoke.py
       - name: Bounded concurrent HTTP smoke
         run: python3 tests/load_smoke.py
       - name: Prometheus health
@@ -97,8 +101,12 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Real desktop and mobile UI
         run: python3 tests/browser_smoke.py
+      - name: Native MapLibre 3D globe and photo markers
+        run: python3 tests/map3d_browser_smoke.py
       - name: Real two-user messenger browser
         run: python3 tests/messenger_browser_smoke.py
+      - name: Real privacy-safe distributed trace
+        run: python3 tests/trace_smoke.py
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
