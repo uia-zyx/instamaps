@@ -175,5 +175,7 @@ input,textarea,select{background:var(--surface-alt);border-color:var(--line)}
 @media(prefers-reduced-motion:reduce),(forced-colors:active){
  .photo-overlay-top,.photo-overlay-bottom,.glass-pill,.global-search,.mobile-nav,.topbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
  .glass-overlay{background:#18191de8}.photo-stage img,.gallery-tile img{transition:none!important;transform:none!important}
- .brand>span,.mobile-brand b,.photo-hero h1{background:none;color:var(--ink)}
 }
+/* Motion preference disables effects, not the static brand colors. Forced colors
+   alone should replace the gradient to preserve system contrast. */
+@media(forced-colors:active){.brand>span,.mobile-brand b,.photo-hero h1{background:none;color:CanvasText}}

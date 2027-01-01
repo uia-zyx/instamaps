@@ -33,6 +33,8 @@ def run(browser, viewport, prefix):
     page.on('response', lambda r: api_errors.append((r.status, r.url)) if r.url.startswith(BASE+'/api/') and r.status >= 500 else None)
     page.goto(BASE + '/feed')
     expect(page.get_by_text(fixture['title'], exact=True).first).to_be_visible(timeout=20000)
+    # Reduced motion must not remove the static photo-map gradient.
+    assert page.locator('.photo-hero h1').evaluate("el => getComputedStyle(el).backgroundImage.startsWith('linear-gradient')")
     expect(page.get_by_text('Тестовый закат над озером', exact=True).first).to_be_visible()
     snap(page, f'{prefix}-feed')
     page.goto(BASE+'/search?q='+quote(fixture['title']))

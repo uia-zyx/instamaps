@@ -34,7 +34,7 @@ def main():
         assert value=={'followers_count':1,'following_count':0,'following_by_me':False}
     assert request(f'/api/v1/users/{fid}/social')['following_count']==0
 
-    media=upload(owner,png(64,48))
+    media=upload(owner,png(640,420))
     post=request('/api/v1/posts','POST',{'title':f'Social test {RUN}','status':'published','image_ids':[media['id']]},token=owner,expected=(200,201))
     pid=int(post['id'])
     path=f'/api/v1/posts/{pid}'
