@@ -66,3 +66,5 @@
 {{- end }}
 
 {{- if not (kindIs "bool" .Values.backend.nativeClients) }}{{ fail "backend.nativeClients must be a boolean" }}{{ end -}}
+
+{{- if and .Values.monitoring.grafanaDashboard.kubernetesEnabled (not .Values.monitoring.grafanaDashboard.enabled) }}{{ fail "Kubernetes dashboard requires a Grafana dashboard sidecar" }}{{ end -}}

@@ -37,5 +37,5 @@ ingress:
 monitoring:
   serviceMonitor: {enabled: true, interval: 15s, additionalLabels: {release: monitoring}}
   prometheusRule: {enabled: true, additionalLabels: {release: monitoring}}
-  grafanaDashboard: {enabled: true, label: grafana_dashboard}
+  grafanaDashboard: {enabled: true, label: grafana_dashboard, kubernetesEnabled: true}
 

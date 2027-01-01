@@ -85,6 +85,24 @@ For a read-only bounded check against your own deployed test gateway:
 python tests/load_smoke.py --base http://127.0.0.1:8080 --concurrency 1 4 8 16 32 64 --requests 256
 ```
 
+To verify state really crosses two replicas (not merely load-balanced traffic), port-forward two distinct API pods from a disposable test namespace in separate terminals:
+
+```sh
+kubectl -n instamaps-test get pods -l app.kubernetes.io/component=backend
+kubectl -n instamaps-test port-forward pod/<first-backend-pod> 8001:8000
+kubectl -n instamaps-test port-forward pod/<second-backend-pod> 8002:8000
+# A third terminal, repository root:
+python tests/multireplica_smoke.py --a http://127.0.0.1:8001 --b http://127.0.0.1:8002 --disposable
+```
+
+If `backend.publicOrigin` is configured, pass its exact value as `--origin`.
+The opt-in test creates synthetic accounts/media/messages, checks JWT reuse,
+authenticated shared media, cross-pod feed visibility and likes, WebSocket signal
+delivery to a different pod, and durable message replay deduplication. Use an
+isolated deployment only; the two direct ports must forward to distinct pods,
+not two Services. It deliberately refuses non-loopback target addresses and
+without the explicit disposable flag.
+
 The check reports actual completed/failed requests, error classes and successful latency p50/p95/max, failing by default on any request error. It does not measure large-media, messaging, Kafka or database performance by itself. A capacity claim needs representative data, concurrent writes and media, sustained load, queue lag, saturation, rolling update and replica failure tests on the target cluster.
 
 ## Map styles and 3D relief
@@ -100,7 +118,23 @@ native pitched Mercator mode. The chart does not host or download DEM data.
 
 ## Metrics and logs
 
-The optional `monitoring.serviceMonitor.enabled` creates four Prometheus Operator ServiceMonitors; configure your existing Operator selector/monitor namespace to pick them up. `monitoring.prometheusRule.enabled` adds release-scoped application alerts (requires ServiceMonitor). `monitoring.grafanaDashboard.enabled` creates a dashboard ConfigMap for a configured Grafana sidecar, with data source UID `instamaps-prometheus`; the chart does not install Grafana, Prometheus, CRDs or external exporters. The dashboard includes 29 real metric panels; DB/Redis/Kafka exporter panels show no data until those exporters are configured in the monitoring cluster. For default local full metrics use the Docker Compose monitoring profile, which provisions all four dependency exporters. Where several releases share Grafana/Prometheus, filter by the `instamaps_namespace`/`instamaps_release` labels emitted by ServiceMonitor before comparing their values.
+The optional `monitoring.serviceMonitor.enabled` creates four Prometheus Operator ServiceMonitors; configure your existing Operator selector/monitor namespace to pick them up. `monitoring.prometheusRule.enabled` adds release-scoped application alerts (requires ServiceMonitor). `monitoring.grafanaDashboard.enabled` creates a dashboard ConfigMap for a configured Grafana sidecar, with data source UID `instamaps-prometheus`; the chart does not install Grafana, Prometheus, CRDs or external exporters. The platform dashboard includes 37 meaningful metric panels (including six KPI cards), grouped into API, messaging, cache, event pipeline and dependencies. DB/Redis/Kafka exporter panels show No data until those exporters are configured and scoped in the monitoring cluster. For default local full metrics use the Docker Compose monitoring profile, which provisions all four dependency exporters. Where several releases share Grafana/Prometheus, select namespace and release before comparing values; shared-table gauges use max rather than summing each replica's identical database observation. All matches unlabelled Compose metrics too. Relabel external exporter targets to the same namespace/release if you want to view them alongside an individual release.
+
+Enable the separately provisioned Kubernetes dashboard using
+`monitoring.grafanaDashboard.kubernetesEnabled=true` if your existing Prometheus
+scrapes kube-state-metrics. It displays 12 actual metric panels for deployment
+availability, desired/updated replicas, HPA bounds, PDB headroom, pod spread and
+restarts. In its header, specify the namespace and actual Helm deployment prefix
+(release truncated to 40 characters). It is not provisioned on the local Compose
+dashboard folder because that environment has no Kubernetes state exporter.
+Neither dashboard installs paid or community plugins: built-in Grafana Stat and
+time-series panels, Prometheus datasource, thresholds and dashboard rows are used.
+
+References: [Grafana Stat panels](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/visualizations/stat/),
+[Prometheus variables](https://grafana.com/docs/grafana/latest/datasources/prometheus/template-variables/),
+[kube-state-metrics deployment metrics](https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/deployment-metrics.md),
+[HPA metrics](https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/horizontalpodautoscaler-metrics.md)
+and [PDB metrics](https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/policy/poddisruptionbudget-metrics.md).
 
 Nginx emits JSON access logs (request ID, method, URI path, status, duration), deliberately omitting query strings, Authorization headers, message bodies and tokens. It issues/replaces request IDs and forwards them to the backend. Rust uses structured JSON logging; infrastructure/worker errors remain local logs and Prometheus counters. WebSocket authentication is a first protocol frame, never a URL token. Request IDs are **not** distributed tracing. Application OTLP exporters are disabled by default; the chart can opt into an existing trusted collector by explicitly setting the tracing values below. The chart does not provision a collector or Tempo, and the local Docker Compose monitoring profile supplies the verified local tracing topology.
 

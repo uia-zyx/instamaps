@@ -141,6 +141,7 @@ monitoring:
   grafanaDashboard:
     enabled: false # ConfigMap for a configured Grafana sidecar, not a Grafana install
     label: grafana_dashboard
+    kubernetesEnabled: false # requires kube-state-metrics scraped by your Prometheus
 
 # Optional single-node development dependencies. Not production HA or managed services.
 # Existing Secret URLs must point at these chart services if enabled. No generated credentials.

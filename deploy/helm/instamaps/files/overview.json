@@ -10,53 +10,75 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
-  "refresh": "15s",
+  "version": 3,
+  "refresh": "30s",
   "time": {
     "from": "now-1h",
     "to": "now"
   },
   "panels": [
     {
-      "id": 1,
-      "type": "timeseries",
-      "title": "Scrape health",
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 7
-      },
+      "id": 30,
+      "type": "stat",
+      "title": "Observed targets up",
+      "description": "Ratio among actually scraped targets; not a claim about missing/unknown targets.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "up",
-          "legendFormat": "{{job}}",
+          "expr": "sum(up{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=~\"api|backend|publisher|dispatcher|worker|postgres|redis|cache-redis|kafka|otel-collector|tempo|prometheus\"}) / count(up{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=~\"api|backend|publisher|dispatcher|worker|postgres|redis|cache-redis|kafka|otel-collector|tempo|prometheus\"})",
+          "legendFormat": "Observed targets up",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -65,44 +87,406 @@
       ]
     },
     {
-      "id": 2,
-      "type": "timeseries",
-      "title": "API request rate",
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 12,
-        "h": 7
-      },
+      "id": 31,
+      "type": "stat",
+      "title": "API requests / sec",
+      "description": "Application HTTP traffic, excluding health probes.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "reqps",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval]))",
+          "legendFormat": "API requests / sec",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
         }
+      ]
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "API p95",
+      "description": "Request-time distribution over the Grafana rate interval.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.3
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (method,status) (rate(instamaps_http_requests_total[5m]))",
+          "expr": "histogram_quantile(0.95,sum by (le) (rate(instamaps_http_request_duration_seconds_bucket{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])))",
+          "legendFormat": "API p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "type": "stat",
+      "title": "API 5xx",
+      "description": "Server errors among observed non-probe API requests. No data when traffic is zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.02
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\",status=~\"5..\"}[$__rate_interval]))) or on() (0 * sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])))) / (sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])) > 0)",
+          "legendFormat": "API 5xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "type": "stat",
+      "title": "Authenticated sockets",
+      "description": "Current authenticated WebSocket connections across API replicas. Not unique users.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(instamaps_ws_authenticated_connections{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"})",
+          "legendFormat": "Authenticated sockets",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "type": "stat",
+      "title": "Oldest outbox event",
+      "description": "Shared database age; max avoids counting identical publisher observations.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 120
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(instamaps_outbox_oldest_seconds{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
+          "legendFormat": "Oldest outbox event",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 100,
+      "type": "row",
+      "title": "API · traffic, latency and admission",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Request rate by status",
+      "description": "Health probe traffic excluded.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (method,status) (rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval]))",
           "legendFormat": "{{method}} {{status}}",
           "datasource": {
             "type": "prometheus",
@@ -114,42 +498,62 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "API p95 latency",
-      "gridPos": {
-        "x": 0,
-        "y": 7,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Latency by route · p95",
+      "description": "Histogram p95 across replicas; static route labels only.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95,sum by (le,route) (rate(instamaps_http_request_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95,sum by (le,route) (rate(instamaps_http_request_duration_seconds_bucket{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])))",
           "legendFormat": "{{route}}",
           "datasource": {
             "type": "prometheus",
@@ -161,43 +565,139 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "API 5xx proportion",
-      "gridPos": {
-        "x": 12,
-        "y": 7,
-        "w": 12,
-        "h": 7
-      },
+      "title": "HTTP errors · server and client",
+      "description": "Share over active requests; no data if no traffic.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\",status=~\"5..\"}[$__rate_interval]))) or on() (0 * sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])))) / (sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])) > 0)",
+          "legendFormat": "5xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "((sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\",status=~\"4..\"}[$__rate_interval]))) or on() (0 * sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])))) / (sum(rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\"}[$__rate_interval])) > 0)",
+          "legendFormat": "4xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "API admission pressure",
+      "description": "Completed 429/503 responses, not a count of open users.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 7
+      },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "none"
+          "sort": "desc"
         }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(instamaps_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(instamaps_http_requests_total[5m])),0.001)",
-          "legendFormat": "5xx",
+          "expr": "sum by (status) (rate(instamaps_http_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",route!~\"/health/(live|ready)\",status=~\"429|503\"}[$__rate_interval]))",
+          "legendFormat": "{{status}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -208,43 +708,63 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "SQLx pool",
-      "gridPos": {
-        "x": 0,
-        "y": 14,
-        "w": 12,
-        "h": 7
-      },
+      "title": "SQL connection pools",
+      "description": "Per-replica pools, including reserved listener connection. UI idle gauge may vary per scrape.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_db_pool_connections",
-          "legendFormat": "connections",
+          "expr": "instamaps_db_pool_connections{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}",
+          "legendFormat": "{{instance}} total",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -252,8 +772,8 @@
         },
         {
           "refId": "B",
-          "expr": "instamaps_db_pool_idle_connections",
-          "legendFormat": "idle",
+          "expr": "instamaps_db_pool_idle_connections{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}",
+          "legendFormat": "{{instance}} idle",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -262,91 +782,818 @@
       ]
     },
     {
-      "id": 6,
+      "id": 37,
       "type": "timeseries",
-      "title": "PostgreSQL connections",
-      "gridPos": {
-        "x": 12,
-        "y": 14,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Available work slots",
+      "description": "Per-pod admission permits; falling to zero means local password/media capacity exhausted.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (state) (pg_stat_activity_count{datname=\"instamaps\"})",
-          "legendFormat": "{{state}}",
+          "expr": "instamaps_media_slots_available{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}",
+          "legendFormat": "{{instance}} media",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "instamaps_password_slots_available{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}",
+          "legendFormat": "{{instance}} password",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
           }
         }
       ]
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Messaging · realtime and reconnects",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "WebSocket connections",
+      "description": "Sum live sockets, not unique humans.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(instamaps_ws_connections{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"})",
+          "legendFormat": "upgraded",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(instamaps_ws_authenticated_connections{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"})",
+          "legendFormat": "authenticated",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "PostgreSQL listeners",
+      "description": "One means connected; zero means disconnected, per replica.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "instamaps_ws_listener_connected{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Realtime delivery rate",
+      "description": "Signals delivered to clients, not message storage count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(instamaps_ws_events_sent_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval]))",
+          "legendFormat": "events",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(instamaps_ws_resync_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval]))",
+          "legendFormat": "resync",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(instamaps_ws_rejected_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval]))",
+          "legendFormat": "rejected",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "Cache · public feed / Redis",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Cache requests",
+      "description": "Actual cache outcome counters summed across API pods.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (rate(instamaps_cache_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Cache hit proportion",
+      "description": "Hit/(hit+miss+error). A missing or inactive cache is not reported as healthy.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 43,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(instamaps_cache_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",result=\"hit\"}[$__rate_interval])) / (sum(rate(instamaps_cache_requests_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",result=~\"hit|miss|error\"}[$__rate_interval])) > 0)",
+          "legendFormat": "hit proportion",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Cache operations · p95",
+      "description": "Measured Redis operation duration by operation.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,operation) (rate(instamaps_cache_operation_duration_seconds_bucket{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{operation}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Cache store outcomes",
+      "description": "Attempt rates by actual result.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (rate(instamaps_cache_store_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Cache Redis memory",
+      "description": "Requires cache Redis exporter; Compose monitoring provides it. Kubernetes must scrape and label it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redis_memory_used_bytes{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"cache-redis\"}",
+          "legendFormat": "{{instance}} used",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "redis_memory_max_bytes{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"cache-redis\"}",
+          "legendFormat": "{{instance}} configured limit",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Cache eviction rate",
+      "description": "Requires cache Redis exporter; per Redis instance.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 57,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(redis_evicted_keys_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"cache-redis\"}[$__rate_interval])",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "type": "row",
+      "title": "Events · outbox, Kafka and Celery",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 24,
+        "h": 1
+      }
     },
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Unpublished outbox",
-      "gridPos": {
-        "x": 0,
-        "y": 21,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Durable outbox backlog",
+      "description": "Shared table gauges are max, never summed across publishers.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_outbox_pending{job=\"publisher\"}",
+          "expr": "max(instamaps_outbox_pending{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
           "legendFormat": "pending",
           "datasource": {
             "type": "prometheus",
@@ -355,7 +1602,7 @@
         },
         {
           "refId": "B",
-          "expr": "instamaps_outbox_missing_receipt",
+          "expr": "max(instamaps_outbox_missing_receipt{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
           "legendFormat": "awaiting receipt",
           "datasource": {
             "type": "prometheus",
@@ -364,7 +1611,7 @@
         },
         {
           "refId": "C",
-          "expr": "instamaps_outbox_replay_exhausted",
+          "expr": "max(instamaps_outbox_replay_exhausted{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
           "legendFormat": "replay exhausted",
           "datasource": {
             "type": "prometheus",
@@ -377,41 +1624,61 @@
       "id": 8,
       "type": "timeseries",
       "title": "Oldest unpublished event",
-      "gridPos": {
-        "x": 12,
-        "y": 21,
-        "w": 12,
-        "h": 7
-      },
+      "description": "Age of oldest eligible shared outbox row.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 65,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_outbox_oldest_seconds",
+          "expr": "max(instamaps_outbox_oldest_seconds{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
           "legendFormat": "age",
           "datasource": {
             "type": "prometheus",
@@ -423,43 +1690,63 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Kafka event consumer lag",
-      "gridPos": {
-        "x": 0,
-        "y": 28,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Kafka consumer lag",
+      "description": "Requires kafka-exporter. Max per partition avoids duplicate exporters, then sums partition lag by topic/group.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (consumergroup,topic) (kafka_consumergroup_lag{topic=\"instamaps.events.v1\"})",
-          "legendFormat": "{{consumergroup}}",
+          "expr": "sum by (consumergroup,topic) (max by (consumergroup,topic,partition) (kafka_consumergroup_lag{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",topic=\"instamaps.events.v1\"}))",
+          "legendFormat": "{{consumergroup}} {{topic}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -470,42 +1757,62 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Publisher and dispatcher rates",
-      "gridPos": {
-        "x": 12,
-        "y": 28,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Event handoff rates",
+      "description": "Counts are local to each process; sum rates across replicas.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 72,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(instamaps_outbox_published_total{job=\"publisher\"}[5m])",
+          "expr": "sum(rate(instamaps_outbox_published_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"}[$__rate_interval]))",
           "legendFormat": "published",
           "datasource": {
             "type": "prometheus",
@@ -514,7 +1821,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(instamaps_outbox_replayed_total{job=\"publisher\"}[5m])",
+          "expr": "sum(rate(instamaps_outbox_replayed_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"}[$__rate_interval]))",
           "legendFormat": "replayed",
           "datasource": {
             "type": "prometheus",
@@ -523,7 +1830,7 @@
         },
         {
           "refId": "C",
-          "expr": "rate(instamaps_dispatcher_enqueued_total{job=\"dispatcher\"}[5m])",
+          "expr": "sum(rate(instamaps_dispatcher_enqueued_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"dispatcher\"}[$__rate_interval]))",
           "legendFormat": "enqueued",
           "datasource": {
             "type": "prometheus",
@@ -532,7 +1839,7 @@
         },
         {
           "refId": "D",
-          "expr": "rate(instamaps_dispatcher_recovered_total{job=\"dispatcher\"}[5m])",
+          "expr": "sum(rate(instamaps_dispatcher_recovered_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"dispatcher\"}[$__rate_interval]))",
           "legendFormat": "recovered",
           "datasource": {
             "type": "prometheus",
@@ -544,42 +1851,62 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Persistent job states",
-      "gridPos": {
-        "x": 0,
-        "y": 35,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Durable job states",
+      "description": "Shared PostgreSQL receipt table; max per status avoids multiplying counts.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 79,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_event_jobs{job=\"publisher\"}",
+          "expr": "max by (status) (instamaps_event_jobs{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
           "legendFormat": "{{status}}",
           "datasource": {
             "type": "prometheus",
@@ -591,42 +1918,62 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Worker active & ready queue",
-      "gridPos": {
-        "x": 12,
-        "y": 35,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Active jobs & ready queue",
+      "description": "Active worker jobs sum across workers; shared Redis ready queue uses max across dispatchers.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 79,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_worker_active_jobs{job=\"worker\"}",
+          "expr": "sum(instamaps_worker_active_jobs{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"worker\"})",
           "legendFormat": "active",
           "datasource": {
             "type": "prometheus",
@@ -635,7 +1982,7 @@
         },
         {
           "refId": "B",
-          "expr": "instamaps_celery_ready_jobs",
+          "expr": "max(instamaps_celery_ready_jobs{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"dispatcher\"})",
           "legendFormat": "ready Redis queue",
           "datasource": {
             "type": "prometheus",
@@ -647,42 +1994,62 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Worker outcome rate",
-      "gridPos": {
-        "x": 0,
-        "y": 42,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Worker outcomes",
+      "description": "Per-type/outcome task attempt rates across workers.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (event_type,outcome) (rate(instamaps_job_outcomes_total{job=\"worker\"}[5m]))",
+          "expr": "sum by (event_type,outcome) (rate(instamaps_job_outcomes_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"worker\"}[$__rate_interval]))",
           "legendFormat": "{{event_type}} {{outcome}}",
           "datasource": {
             "type": "prometheus",
@@ -694,42 +2061,62 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Worker p95 processing",
-      "gridPos": {
-        "x": 12,
-        "y": 42,
-        "w": 12,
-        "h": 7
-      },
+      "title": "Worker processing · p95",
+      "description": "Histogram aggregated across workers.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 86,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95,sum by (le,event_type) (rate(instamaps_job_duration_seconds_bucket{job=\"worker\"}[5m])))",
+          "expr": "histogram_quantile(0.95,sum by (le,event_type) (rate(instamaps_job_duration_seconds_bucket{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"worker\"}[$__rate_interval])))",
           "legendFormat": "{{event_type}}",
           "datasource": {
             "type": "prometheus",
@@ -742,41 +2129,61 @@
       "id": 15,
       "type": "timeseries",
       "title": "Pipeline errors",
-      "gridPos": {
-        "x": 0,
-        "y": 49,
-        "w": 12,
-        "h": 7
-      },
+      "description": "Publisher and dispatcher errors aggregated as rates.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(instamaps_outbox_publish_errors_total{job=\"publisher\"}[5m])",
+          "expr": "sum(rate(instamaps_outbox_publish_errors_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"}[$__rate_interval]))",
           "legendFormat": "publisher",
           "datasource": {
             "type": "prometheus",
@@ -785,7 +2192,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(instamaps_dispatcher_errors_total{job=\"dispatcher\"}[5m])",
+          "expr": "sum(rate(instamaps_dispatcher_errors_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"dispatcher\"}[$__rate_interval]))",
           "legendFormat": "dispatcher",
           "datasource": {
             "type": "prometheus",
@@ -798,42 +2205,62 @@
       "id": 16,
       "type": "timeseries",
       "title": "Quarantined events",
-      "gridPos": {
-        "x": 12,
-        "y": 49,
-        "w": 12,
-        "h": 7
-      },
+      "description": "Shared database gauges, not multiplied by publisher replicas.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 93,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_event_dead_letters",
-          "legendFormat": "Kafka invalid",
+          "expr": "max(instamaps_event_dead_letters{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
+          "legendFormat": "invalid input",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -841,149 +2268,8 @@
         },
         {
           "refId": "B",
-          "expr": "instamaps_outbox_quarantined",
-          "legendFormat": "outbox invalid",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 17,
-      "type": "timeseries",
-      "title": "Redis memory",
-      "gridPos": {
-        "x": 0,
-        "y": 56,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "redis_memory_used_bytes",
-          "legendFormat": "memory used",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 18,
-      "type": "timeseries",
-      "title": "Process resident memory",
-      "gridPos": {
-        "x": 12,
-        "y": 56,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "process_resident_memory_bytes",
-          "legendFormat": "{{job}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 19,
-      "type": "timeseries",
-      "title": "Process CPU usage (cores)",
-      "gridPos": {
-        "x": 0,
-        "y": 63,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "rate(process_cpu_seconds_total[5m])",
-          "legendFormat": "{{job}}",
+          "expr": "max(instamaps_outbox_quarantined{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=\"publisher\"})",
+          "legendFormat": "invalid outbox",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -995,42 +2281,62 @@
       "id": 20,
       "type": "timeseries",
       "title": "Pipeline loop age",
-      "gridPos": {
-        "x": 12,
-        "y": 63,
-        "w": 12,
-        "h": 7
-      },
+      "description": "Time since last successful iteration, per pod.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "fieldConfig": {
         "defaults": {
           "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "time()-instamaps_last_loop_timestamp_seconds{job=~\"publisher|dispatcher\"}",
-          "legendFormat": "{{job}}",
+          "expr": "time()-instamaps_last_loop_timestamp_seconds{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=~\"publisher|dispatcher\"}",
+          "legendFormat": "{{job}} {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -1039,392 +2345,78 @@
       ]
     },
     {
-      "id": 21,
-      "type": "timeseries",
-      "title": "Application cache requests",
+      "id": 104,
+      "type": "row",
+      "title": "Infrastructure · scrape and dependencies",
+      "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 70,
-        "w": 12,
-        "h": 7
-      },
+        "y": 107,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Scrape health",
+      "description": "Observed targets only. Kubernetes dependency exporters require explicit matching release labels.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by (result) (rate(instamaps_cache_requests_total[5m]))",
-          "legendFormat": "{{result}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 22,
-      "type": "timeseries",
-      "title": "Application cache hit fraction",
-      "gridPos": {
-        "x": 12,
-        "y": 70,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(rate(instamaps_cache_requests_total{result=\"hit\"}[5m])) / clamp_min(sum(rate(instamaps_cache_requests_total{result=~\"hit|miss|error\"}[5m])),0.001)",
-          "legendFormat": "hit fraction",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 23,
-      "type": "timeseries",
-      "title": "Application cache p95 operations",
       "gridPos": {
         "x": 0,
-        "y": 77,
+        "y": 108,
         "w": 12,
         "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "none"
+          "sort": "desc"
         }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "histogram_quantile(0.95,sum by (le,operation) (rate(instamaps_cache_operation_duration_seconds_bucket[5m])))",
-          "legendFormat": "{{operation}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 24,
-      "type": "timeseries",
-      "title": "Application cache stores",
-      "gridPos": {
-        "x": 12,
-        "y": 77,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by (result) (rate(instamaps_cache_store_total[5m]))",
-          "legendFormat": "{{result}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 25,
-      "type": "timeseries",
-      "title": "Cache Redis memory and max",
-      "gridPos": {
-        "x": 0,
-        "y": 84,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "redis_memory_used_bytes{job=\"cache-redis\"}",
-          "legendFormat": "used",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        },
-        {
-          "refId": "B",
-          "expr": "redis_memory_max_bytes{job=\"cache-redis\"}",
-          "legendFormat": "max",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 26,
-      "type": "timeseries",
-      "title": "Cache Redis eviction rate",
-      "gridPos": {
-        "x": 12,
-        "y": 84,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "rate(redis_evicted_keys_total{job=\"cache-redis\"}[5m])",
-          "legendFormat": "evictions",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 27,
-      "type": "timeseries",
-      "title": "WebSocket connections & authenticated",
-      "gridPos": {
-        "x": 0,
-        "y": 91,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(instamaps_ws_connections)",
-          "legendFormat": "total",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        },
-        {
-          "refId": "B",
-          "expr": "sum(instamaps_ws_authenticated_connections)",
-          "legendFormat": "authenticated",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "instamaps-prometheus"
-          }
-        }
-      ]
-    },
-    {
-      "id": 28,
-      "type": "timeseries",
-      "title": "Messaging listener connection",
-      "gridPos": {
-        "x": 12,
-        "y": 91,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "instamaps-prometheus"
       },
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "refId": "A",
-          "expr": "instamaps_ws_listener_connected",
-          "legendFormat": "{{instance}}",
+          "expr": "up{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=~\"api|backend|publisher|dispatcher|worker|postgres|redis|cache-redis|kafka|otel-collector|tempo|prometheus\"}",
+          "legendFormat": "{{job}} {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -1433,63 +2425,266 @@
       ]
     },
     {
-      "id": 29,
+      "id": 6,
       "type": "timeseries",
-      "title": "Messaging event / resync rates",
-      "gridPos": {
-        "x": 0,
-        "y": 98,
-        "w": 12,
-        "h": 7
-      },
+      "title": "PostgreSQL connections",
+      "description": "Requires postgres-exporter; per instance and state, default database instamaps.",
       "datasource": {
         "type": "prometheus",
         "uid": "instamaps-prometheus"
       },
+      "gridPos": {
+        "x": 12,
+        "y": 108,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "fieldConfig": {
         "defaults": {
-          "unit": "ops",
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never"
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           }
         },
         "overrides": []
       },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance,state) (pg_stat_activity_count{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",datname=\"instamaps\"})",
+          "legendFormat": "{{instance}} {{state}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "instamaps-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Redis memory",
+      "description": "Requires Redis exporters. Cache and durable broker shown separately.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 115,
+        "w": 12,
+        "h": 7
+      },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "none"
+          "sort": "desc"
         }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(instamaps_ws_events_sent_total[5m]))",
-          "legendFormat": "events sent",
+          "expr": "redis_memory_used_bytes{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\",job=~\"redis|cache-redis\"}",
+          "legendFormat": "{{job}} {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
           }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Process resident memory",
+      "description": "Instrumented process metrics only; Rust custom API and Nginx do not export these from application metrics.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 115,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
         {
-          "refId": "B",
-          "expr": "sum(rate(instamaps_ws_resync_total[5m]))",
-          "legendFormat": "resync",
+          "refId": "A",
+          "expr": "process_resident_memory_bytes{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}",
+          "legendFormat": "{{job}} {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
           }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Process CPU",
+      "description": "Observed instrumented process CPU seconds rate; not a cluster CPU inventory.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "instamaps-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 122,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
         },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
         {
-          "refId": "C",
-          "expr": "sum(rate(instamaps_ws_rejected_total[5m]))",
-          "legendFormat": "rejected",
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total{instamaps_namespace=~\"${namespace:regex}\",instamaps_release=~\"${release:regex}\"}[$__rate_interval])",
+          "legendFormat": "{{job}} {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "instamaps-prometheus"
@@ -1499,5 +2694,64 @@
     }
   ],
   "editable": false,
-  "graphTooltip": 1
+  "graphTooltip": 1,
+  "description": "Live platform health: select namespace/release in Kubernetes. All includes unlabeled local Compose targets. External exporters must be scoped consistently; missing series are No data, never fabricated zeros.",
+  "templating": {
+    "list": [
+      {
+        "name": "namespace",
+        "label": "Namespace",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "instamaps-prometheus"
+        },
+        "query": {
+          "query": "label_values(up, instamaps_namespace)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(up, instamaps_namespace)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false,
+        "sort": 1
+      },
+      {
+        "name": "release",
+        "label": "Release",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "instamaps-prometheus"
+        },
+        "query": {
+          "query": "label_values(up{instamaps_namespace=~\"${namespace:regex}\"}, instamaps_release)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(up{instamaps_namespace=~\"${namespace:regex}\"}, instamaps_release)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false,
+        "sort": 1
+      }
+    ]
+  }
 }

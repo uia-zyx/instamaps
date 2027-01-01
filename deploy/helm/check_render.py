@@ -104,17 +104,39 @@ def check(docs,local=False,multi=False,tracing=False):
             assert docs['Deployment','instamaps-'+component]['spec']['replicas']==2
         assert docs['ServiceMonitor','instamaps-backend']['spec']['jobLabel']=='app.kubernetes.io/component'
         rule=docs['PrometheusRule','instamaps'];assert all('instamaps_release="instamaps"' in r['expr'] and 'instamaps_namespace="insta-test"' in r['expr'] for g in rule['spec']['groups'] for r in g['rules'])
-        assert len(json.loads(docs['ConfigMap','instamaps-grafana-dashboard']['data']['overview.json'])['panels'])==29
+        dashboards=docs['ConfigMap','instamaps-grafana-dashboard']['data']
+        assert len([p for p in json.loads(dashboards['overview.json'])['panels'] if p['type']!='row'])==37
+        assert len([p for p in json.loads(dashboards['kubernetes.json'])['panels'] if p['type']!='row'])==12
     else:
         assert workload(docs,'worker')['affinity']['podAffinity']['requiredDuringSchedulingIgnoredDuringExecution'][0]['topologyKey']=='kubernetes.io/hostname'
     return len(docs)
+
+def check_dashboard(source,expected,scope_vars):
+    dashboard=json.loads(source.read_text())
+    assert len({p['id'] for p in dashboard['panels']})==len(dashboard['panels'])
+    occupied=set()
+    metrics=[p for p in dashboard['panels'] if p['type']!='row']
+    assert len(metrics)==expected
+    for panel in dashboard['panels']:
+        box=panel['gridPos']
+        assert 0<=box['x']<24 and box['x']+box['w']<=24 and box['y']>=0 and box['h']>0
+        cells={(x,y) for x in range(box['x'],box['x']+box['w']) for y in range(box['y'],box['y']+box['h'])}
+        assert not occupied.intersection(cells),panel['title']
+        occupied.update(cells)
+    for panel in metrics:
+        assert panel['type'] in ('stat','timeseries') and panel['description'] and panel['targets']
+        for target in panel['targets']:
+            assert target['datasource']['uid']=='instamaps-prometheus'
+            assert all(var in target['expr'] for var in scope_vars),panel['title']
+            assert 'vector(0)' not in target['expr'],'missing telemetry must not be masked as zero'
+    return metrics
 
 def main():
     cli=argparse.ArgumentParser();cli.add_argument('--helm',default='helm');args=cli.parse_args()
     for values,local,multi,tracing in ((None,False,False,False),('values-local.yaml',True,False,False),('values-multinode.yaml',False,True,False),('values-tracing.yaml',False,False,True)):
         docs=render(args.helm,values); count=check(docs,local,multi,tracing)
         print(f'PASS: Helm lint/render {values or "default"}: {count} resources, selectors/probes/Secrets/PVCs checked')
-    for override,substring in [('backend.replicas=2','RWO media'),('worker.replicas=2','RWO media'),('worker.autoscaling.enabled=true','RWO media'),('backend.wsConnectionLimit=513','8..512'),('backend.nativeClients=garbage','must be a boolean'),('backend.dbPoolMax=65','2..64'),('worker.concurrency=0','1..32'),('database.connectionBudget=22','planned peak connection demand'),('publisher.disruptionBudget.enabled=true','two replicas'),('ingress.enabled=true,ingress.tls.enabled=true','existing certificate Secret'),('frontend.disruptionBudget.enabled=true','two replicas'),('monitoring.prometheusRule.enabled=true','ServiceMonitor'),('tracing.enabled=true','explicit HTTP(S)'),('tracing.enabled=true,tracing.otlpEndpoint=http://collector:4318/v1/traces','base URL'),('tracing.enabled=true,tracing.otlpEndpoint=http://collector:4318,tracing.samplerArg=2','between 0 and 1')]:
+    for override,substring in [('backend.replicas=2','RWO media'),('worker.replicas=2','RWO media'),('worker.autoscaling.enabled=true','RWO media'),('backend.wsConnectionLimit=513','8..512'),('backend.nativeClients=garbage','must be a boolean'),('backend.dbPoolMax=65','2..64'),('worker.concurrency=0','1..32'),('database.connectionBudget=22','planned peak connection demand'),('publisher.disruptionBudget.enabled=true','two replicas'),('ingress.enabled=true,ingress.tls.enabled=true','existing certificate Secret'),('frontend.disruptionBudget.enabled=true','two replicas'),('monitoring.prometheusRule.enabled=true','ServiceMonitor'),('monitoring.grafanaDashboard.kubernetesEnabled=true','Grafana dashboard sidecar'),('tracing.enabled=true','explicit HTTP(S)'),('tracing.enabled=true,tracing.otlpEndpoint=http://collector:4318/v1/traces','base URL'),('tracing.enabled=true,tracing.otlpEndpoint=http://collector:4318,tracing.samplerArg=2','between 0 and 1')]:
         message=run(args.helm,['template','instamaps',str(CHART),'--set',override],expect=False)
         assert substring in message, message
         print(f'PASS: rejected invalid deployment {override}')
@@ -125,7 +147,17 @@ def main():
     # Chart packages a copy of the visual configuration; make drift explicit.
     source=ROOT.parents[1]/'infra/grafana/dashboards/overview.json'
     assert source.read_bytes()==(CHART/'files/overview.json').read_bytes(),'Grafana dashboard copy drift'
-    print('PASS: identical 29-panel Grafana dashboard source')
+    kube_source=ROOT.parents[1]/'infra/grafana/kubernetes-dashboard.json'
+    assert kube_source.read_bytes()==(CHART/'files/kubernetes.json').read_bytes(),'Kubernetes dashboard copy drift'
+    overview=check_dashboard(source,37,('${namespace:regex}','${release:regex}'))
+    check_dashboard(kube_source,12,('${kube_namespace:regex}','${kube_release:regex}'))
+    # Shared authoritative gauges must not add the same data once per replica.
+    for panel_id in (7,8,11,12,16,35):
+        panel=next(p for p in overview if p['id']==panel_id)
+        for t in panel['targets']:
+            if 'instamaps_worker_active_jobs' not in t['expr']:
+                assert 'max' in t['expr'] and 'sum(' not in t['expr'],panel['title']
+    print('PASS: identical 37-panel platform and 12-panel Kubernetes dashboard sources, layout/scope/aggregation checked')
 
 if __name__=='__main__':main()
 

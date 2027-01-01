@@ -23,4 +23,9 @@ metadata:
 data:
   overview.json: |
     {{- .Files.Get "files/overview.json" | nindent 4 }}
+  {{- if .Values.monitoring.grafanaDashboard.kubernetesEnabled }}
+  kubernetes.json: |
+    {{- .Files.Get "files/kubernetes.json" | nindent 4 }}
+  {{- end }}
 {{- end }}
+

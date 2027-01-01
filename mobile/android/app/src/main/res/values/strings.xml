@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">InstaMaps</string>
+    <string name="title_activity_main">InstaMaps</string>
+    <string name="package_name">io.github.uiazyx.instamaps</string>
+    <string name="custom_url_scheme">io.github.uiazyx.instamaps</string>
+</resources>

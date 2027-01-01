@@ -1,0 +1,82 @@
+name: Native mobile builds
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', 'frontend/**', '.github/workflows/mobile-ci.yml']
+  pull_request:
+    paths: ['mobile/**', 'frontend/**', '.github/workflows/mobile-ci.yml']
+  workflow_dispatch:
+    inputs:
+      api_origin:
+        description: HTTPS API origin; default is a nonfunctional verification endpoint
+        type: string
+        default: https://instamaps.invalid
+      build_ios:
+        description: Also verify an unsigned iOS simulator build (macOS runner)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: native-mobile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VITE_API_URL: ${{ inputs.api_origin || 'https://instamaps.invalid' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --prefix frontend
+      - run: npm ci --prefix mobile
+      - run: npm --prefix mobile run check
+      - run: npm --prefix mobile run sync:android
+      - name: Build native Android debug application
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Retain debug verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: instamaps-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+  ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      VITE_API_URL: ${{ inputs.api_origin || 'https://instamaps.invalid' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mobile/package-lock.json
+      - run: xcodebuild -version
+      - run: npm ci --prefix frontend
+      - run: npm ci --prefix mobile
+      - run: npm --prefix mobile run check
+      - run: npm --prefix mobile run sync:ios
+      - name: Build unsigned iOS simulator application
+        run: >-
+          xcodebuild -project mobile/ios/App/App.xcodeproj -scheme App
+          -configuration Debug -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "${{ runner.temp }}/instamaps-ios"
+          CODE_SIGNING_ALLOWED=NO build
