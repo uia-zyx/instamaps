@@ -32,7 +32,7 @@ def env(container):return {e['name']:e for e in container.get('env',[])}
 
 def workload(docs,name):return docs['Deployment','instamaps-'+name]['spec']['template']['spec']
 
-def check(docs,local=False,multi=False):
+def check(docs,local=False,multi=False,tracing=False):
     for component in APP:
         pod=workload(docs,component); container=pod['containers'][0]
         assert pod['automountServiceAccountToken'] is False
@@ -44,6 +44,15 @@ def check(docs,local=False,multi=False):
         assert all('hostPort' not in p for p in container['ports'])
         svc=docs['Service','instamaps-'+component]; dep=docs['Deployment','instamaps-'+component]
         assert svc['spec']['type']=='ClusterIP'
+        e=env(container)
+        if tracing and component!='frontend':
+            assert e['OTEL_TRACES_ENABLED']['value']=='1'
+            assert e['OTEL_EXPORTER_OTLP_ENDPOINT']['value']=='https://otel-collector.example.invalid:4318'
+            assert e['OTEL_EXPORTER_OTLP_PROTOCOL']['value']=='http/protobuf'
+            assert e['OTEL_SERVICE_NAME']['value']=='instamaps-'+('api' if component=='backend' else component)
+            assert e['OTEL_TRACES_SAMPLER']['value']=='parentbased_traceidratio' and e['OTEL_TRACES_SAMPLER_ARG']['value']=='0.25'
+        else:
+            assert not any(k.startswith('OTEL_') for k in e), 'tracing must be explicit and frontend stays uninstrumented' 
         assert all(dep['spec']['template']['metadata']['labels'][k]==v for k,v in svc['spec']['selector'].items())
     for comp in ('backend','worker'):
         pod=workload(docs,comp); volume=next(x for x in pod['volumes'] if x['name']=='media'); assert volume['persistentVolumeClaim']['claimName']=='instamaps-media'
@@ -80,10 +89,10 @@ def check(docs,local=False,multi=False):
 
 def main():
     cli=argparse.ArgumentParser();cli.add_argument('--helm',default='helm');args=cli.parse_args()
-    for values,local,multi in ((None,False,False),('values-local.yaml',True,False),('values-multinode.yaml',False,True)):
-        docs=render(args.helm,values); count=check(docs,local,multi)
+    for values,local,multi,tracing in ((None,False,False,False),('values-local.yaml',True,False,False),('values-multinode.yaml',False,True,False),('values-tracing.yaml',False,False,True)):
+        docs=render(args.helm,values); count=check(docs,local,multi,tracing)
         print(f'PASS: Helm lint/render {values or "default"}: {count} resources, selectors/probes/Secrets/PVCs checked')
-    for override,substring in [('backend.replicas=2','RWO media'),('ingress.enabled=true,ingress.tls.enabled=true','existing certificate Secret'),('frontend.disruptionBudget.enabled=true','two replicas'),('monitoring.prometheusRule.enabled=true','ServiceMonitor')]:
+    for override,substring in [('backend.replicas=2','RWO media'),('ingress.enabled=true,ingress.tls.enabled=true','existing certificate Secret'),('frontend.disruptionBudget.enabled=true','two replicas'),('monitoring.prometheusRule.enabled=true','ServiceMonitor'),('tracing.enabled=true','explicit HTTP(S)'),('tracing.enabled=true,tracing.otlpEndpoint=http://collector:4318/v1/traces','base URL'),('tracing.enabled=true,tracing.otlpEndpoint=http://collector:4318,tracing.samplerArg=2','between 0 and 1')]:
         message=run(args.helm,['template','instamaps',str(CHART),'--set',override],expect=False)
         assert substring in message, message
         print(f'PASS: rejected invalid deployment {override}')

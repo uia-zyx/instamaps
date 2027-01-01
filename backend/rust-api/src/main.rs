@@ -5,6 +5,7 @@ mod messages;
 mod social;
 mod metrics;
 mod posts;
+mod telemetry;
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -18,7 +19,7 @@ use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgPool, Postgres, Transaction};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
-use tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -73,8 +74,10 @@ pub(crate) async fn enqueue(
     let id = Uuid::new_v4();
     data["event_id"] = json!(id);
     data["type"] = json!(kind);
-    sqlx::query("INSERT INTO public.instamaps_outbox(id,topic,payload) VALUES ($1,$2,$3)")
-        .bind(id).bind(kind).bind(sqlx::types::Json(data)).execute(&mut **tx).await?;
+    // Persist only canonical active traceparent in the same transaction, never baggage or headers.
+    let traceparent=telemetry::current_traceparent();
+    sqlx::query("INSERT INTO public.instamaps_outbox(id,topic,payload,traceparent) VALUES ($1,$2,$3,$4)")
+        .bind(id).bind(kind).bind(sqlx::types::Json(data)).bind(traceparent).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -118,10 +121,8 @@ fn routes(s: AppState) -> Router {
         .route("/media/{filename}", get(media::serve))
         .fallback(|| async { ApiError::missing() })
         .layer(middleware::from_fn_with_state(s.clone(), metrics::observe))
-        // Do not log request URIs, query strings, tokens or body contents.
-        .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
-            tracing::debug_span!("http", method = %req.method())
-        }))
+        // Explicit normalized HTTP spans; no raw request URI, queries or credentials.
+        .layer(middleware::from_fn(telemetry::observe))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(header::REFERRER_POLICY, HeaderValue::from_static("same-origin")));
@@ -130,7 +131,7 @@ fn routes(s: AppState) -> Router {
 
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).json().init();
+    let tracer_provider=telemetry::init()?;
     let database = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL required")?;
     let secret = std::env::var("JWT_SECRET").map_err(|_| "JWT_SECRET required")?;
     if secret.as_bytes().len()<32 { return Err("JWT_SECRET must be at least 32 bytes".into()); }
@@ -152,7 +153,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| "0.0.0.0:8000".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(%addr, "InstaMaps Rust API ready");
-    axum::serve(listener, routes(s)).with_graceful_shutdown(shutdown()).await?;
+    let served=axum::serve(listener, routes(s)).with_graceful_shutdown(shutdown()).await;
+    telemetry::shutdown(tracer_provider).await;
+    served?;
     Ok(())
 }
 

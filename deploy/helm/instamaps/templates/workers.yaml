@@ -64,6 +64,7 @@ spec:
             {{- include "instamaps.appSecurity" $root | nindent 12 }}
           env:
             {{- include "instamaps.workerEnv" (dict "root" $root "component" $component) | nindent 12 }}
+            {{- include "instamaps.traceEnv" (dict "root" $root "service" $component) | nindent 12 }}
           resources:
             {{- toYaml $v.resources | nindent 12 }}
           volumeMounts:

@@ -20,6 +20,16 @@ def ensure_schema():
                 completed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """)
+        # Additive and idempotent on existing receipts. Only canonical W3C version-00
+        # context can be stored, never arbitrary trace state or broker headers.
+        db.execute("""
+            ALTER TABLE public.instamaps_event_jobs ADD COLUMN IF NOT EXISTS traceparent text
+            CHECK (traceparent IS NULL OR (
+                octet_length(traceparent)=55 AND traceparent ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-(00|01)$'
+                AND substring(traceparent from 4 for 32) <> repeat('0',32)
+                AND substring(traceparent from 37 for 16) <> repeat('0',16)
+            ))
+        """)
         db.execute("CREATE INDEX IF NOT EXISTS instamaps_event_jobs_status_idx ON public.instamaps_event_jobs(status, updated_at)")
         db.execute("""
             CREATE TABLE IF NOT EXISTS public.instamaps_event_dead_letters (

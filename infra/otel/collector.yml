@@ -1,0 +1,67 @@
+# Local-only traces; application SDKs are opt-in. No metric/log or external export pipeline.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        max_request_body_size: 2097152
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 192
+    spike_limit_mib: 64
+  # The application emits bounded attribute values. Strip unexpected attributes as a second
+  # layer of protection and fail closed if a sanitization statement itself fails.
+  transform/privacy:
+    error_mode: propagate
+    trace_statements:
+      - keep_keys(resource.attributes, ["service.name", "service.version", "telemetry.sdk.name", "telemetry.sdk.version", "telemetry.sdk.language"])
+      - keep_keys(scope.attributes, ["telemetry.sdk.name"])
+      - keep_keys(span.attributes, ["http.request.method", "http.route", "http.response.status_code", "error.type", "messaging.system", "messaging.operation.type", "db.system.name", "db.operation.name", "rpc.system", "instamaps.operation", "instamaps.event_type", "instamaps.outcome"])
+      - set(span.name, "instamaps.operation") where not IsMatch(span.name, "^((GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD|OTHER) (unmatched|/api/v1/[a-zA-Z_{}:/.-]+|/media/[{]filename[}])|outbox[.]publish|outbox[.]replay|kafka[.]dispatch|celery[.]recover|celery[.]process)$")
+      - set(span.attributes["http.route"], "unmatched") where span.attributes["http.route"] != nil and not IsMatch(span.attributes["http.route"], "^(unmatched|/api/v1/[a-zA-Z_{}:/.-]+|/media/[{]filename[}])$")
+      - set(span.attributes["instamaps.event_type"], "unknown") where span.attributes["instamaps.event_type"] != nil and not IsMatch(span.attributes["instamaps.event_type"], "^(media[.]uploaded|post[.]created|post[.]updated|post[.]deleted|unknown)$")
+      - set(span.status.message, "")
+      - keep_keys(spanevent.attributes, ["exception.type"])
+      - set(spanevent.name, "event")
+  batch:
+    timeout: 1s
+    send_batch_size: 128
+    send_batch_max_size: 256
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true # private Compose network only; production should use authenticated TLS
+    timeout: 5s
+    sending_queue:
+      enabled: true
+      num_consumers: 2
+      queue_size: 64
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 5s
+      max_elapsed_time: 30s
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+service:
+  extensions: [health_check]
+  telemetry:
+    logs:
+      level: info
+      encoding: json
+    metrics:
+      level: basic
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/privacy, batch]
+      exporters: [otlp/tempo]

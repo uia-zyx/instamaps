@@ -72,6 +72,7 @@ spec:
             - name: INSTAMAPS_PUBLIC_ORIGIN
               value: {{ default (printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) .Values.ingress.host) .Values.backend.publicOrigin | quote }}
             {{- end }}
+            {{- include "instamaps.traceEnv" (dict "root" . "service" "api") | nindent 12 }}
             - {name: LISTEN_ADDR, value: '0.0.0.0:8000'}
             - {name: MEDIA_DIR, value: /data/media}
             - {name: DB_POOL_MAX, value: {{ .Values.backend.dbPoolMax | quote }}}

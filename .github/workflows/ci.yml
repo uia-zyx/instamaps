@@ -11,16 +11,24 @@ jobs:
   integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      OTEL_TRACES_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Generate isolated development secrets
         run: python3 infra/setup-env.py
       - name: Validate Compose
         run: docker compose --profile monitoring config --quiet
+      - name: Validate telemetry service configs
+        run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 infra/check_tracing_config.py
+          docker compose --profile monitoring run --rm --no-deps otel-collector validate --config=/etc/otelcol-contrib/config.yml
+          docker compose --profile monitoring run --rm --no-deps tempo -config.file=/etc/tempo.yml -config.verify
       - name: Build and launch actual services
         run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
       - name: Worker domain tests
-        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline test_kafka_config
+        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline test_kafka_config test_telemetry
       - name: Backend, database, authorization, media, Kafka and Celery integration
         run: python3 tests/integration_smoke.py
       - name: Real private messaging, social API and cache
@@ -28,6 +36,8 @@ jobs:
           python3 tests/social_smoke.py
           python3 tests/engagement_smoke.py
           python3 tests/cache_smoke.py
+      - name: Real privacy-safe distributed trace
+        run: python3 tests/trace_smoke.py
       - name: Bounded concurrent HTTP smoke
         run: python3 tests/load_smoke.py
       - name: Prometheus health
@@ -39,7 +49,7 @@ jobs:
                   with urllib.request.urlopen('http://127.0.0.1:9090/api/v1/targets', timeout=5) as r:
                       targets=json.load(r)['data']['activeTargets']
                   jobs={t['labels']['job'] for t in targets if t['health']=='up'}
-                  required={'api','publisher','dispatcher','worker','postgres','redis','cache-redis','kafka','prometheus'}
+                  required={'api','publisher','dispatcher','worker','postgres','redis','cache-redis','kafka','prometheus','otel-collector','tempo'}
                   def metric(expr):
                       url='http://127.0.0.1:9090/api/v1/query?'+urllib.parse.urlencode({'query':expr})
                       with urllib.request.urlopen(url,timeout=5) as r:
@@ -66,6 +76,14 @@ jobs:
                   assert result['uid'] == 'instamaps-overview'
                   expected=json.loads(Path('infra/grafana/dashboards/overview.json').read_text())
                   assert len(result['panels']) == len(expected['panels']) and len(result['panels']) >= 20
+                  request = urllib.request.Request('http://127.0.0.1:3000/api/datasources/uid/instamaps-tempo',headers={'Authorization':auth})
+                  with urllib.request.urlopen(request,timeout=5) as response:
+                      datasource=json.load(response)
+                  assert datasource['type']=='tempo' and datasource['url']=='http://tempo:3200'
+                  request = urllib.request.Request('http://127.0.0.1:3000/api/dashboards/uid/instamaps-traces-health',headers={'Authorization':auth})
+                  with urllib.request.urlopen(request,timeout=5) as response:
+                      trace_dashboard=json.load(response)['dashboard']
+                  assert len(trace_dashboard['panels'])==6
                   print('Provisioned Grafana dashboard:', result['title'], len(result['panels']), 'panels')
                   break
               except Exception:

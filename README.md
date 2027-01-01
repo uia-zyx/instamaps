@@ -6,6 +6,20 @@ InstaMaps — фотосообщество с геопривязкой: публ
 
 ![Rust](https://img.shields.io/badge/backend-Rust-CE422B?logo=rust&logoColor=white) ![Vue](https://img.shields.io/badge/frontend-Vue_3-42b883?logo=vuedotjs&logoColor=white) ![PostGIS](https://img.shields.io/badge/data-PostGIS-336791?logo=postgresql&logoColor=white) ![Kafka](https://img.shields.io/badge/events-Kafka-222?logo=apachekafka) ![Celery](https://img.shields.io/badge/tasks-Celery-37814a?logo=celery&logoColor=white)
 
+## Интерфейс
+
+<p align="center">
+  <img src="docs/screenshots/desktop-feed.webp" alt="Лента InstaMaps на компьютере" width="72%"/>
+  <img src="docs/screenshots/mobile-feed.webp" alt="Лента InstaMaps на телефоне" width="23%"/>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/desktop-messenger.webp" alt="Реальный мессенджер InstaMaps" width="72%"/>
+  <img src="docs/screenshots/mobile-messenger.webp" alt="Мобильные сообщения" width="23%"/>
+</p>
+
+[Галерея всех 17 экранов](docs/screenshots/README.md) · Снимки реального интерфейса из зелёного CI, с синтетическими тестовыми данными.
+
 ## Возможности
 
 Фотоцентричная тёмная тема Photo Map с элементами Liquid Glass, светлая тема, адаптивная навигация, обложка профиля, карта фотографий и галерея.
@@ -16,7 +30,7 @@ InstaMaps — фотосообщество с геопривязкой: публ
 - Подписки и приватные закладки, редактирование и удаление собственных комментариев.
 - Личные беседы: история, ответы, редактирование, удаление, отметки прочтения и WebSocket-уведомления с восстановлением истории.
 - Redis-кэш публичной ленты с транзакционной инвалидацией; личные сообщения, черновики и персонализация не кэшируются.
-- Отдельная обработка событий и фоновых задач, мониторинг API и инфраструктуры.
+- Отдельная обработка событий и фоновых задач, мониторинг API и инфраструктуры, опциональная распределённая трассировка OpenTelemetry → Tempo.
 - Docker Compose для локального запуска, Helm для Kubernetes, адаптивный интерфейс для компьютера и телефона.
 
 ## Быстрый запуск
@@ -79,6 +93,17 @@ flowchart LR
 | WebSocket / PostgreSQL LISTEN | Уведомления о сообщениях и синхронизация истории |
 | Helm / Kubernetes | Манифесты развёртывания, реплики, probes, политики |
 | Prometheus / Grafana | Метрики, состояние и диагностика сервисов |
+| OpenTelemetry / Tempo | Опциональные трассы HTTP → outbox → Kafka → Celery, без содержимого сообщений |
+
+## Мониторинг и распределённые трассы
+
+По умолчанию экспорт трасс отключён. Для локальной диагностики:
+
+```bash
+OTEL_TRACES_ENABLED=1 docker compose --profile monitoring up -d --build --wait
+```
+
+Grafana: <http://127.0.0.1:3000>. Tempo: <http://127.0.0.1:3200>. Порты сбора данных не публикуются наружу. [Настройка, безопасность и ограничения](infra/README.md#distributed-traces-opt-in-local-monitoring-profile).
 
 ## Проверки
 

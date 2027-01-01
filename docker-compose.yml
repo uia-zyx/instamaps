@@ -1,6 +1,13 @@
 name: instamaps
 
+x-otel-env: &otel-env
+  OTEL_TRACES_ENABLED: ${OTEL_TRACES_ENABLED:-0}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
 x-app-env: &app-env
+  <<: *otel-env
   DATABASE_URL: postgresql://instamaps:${POSTGRES_PASSWORD:?Run python infra/setup-env.py}@postgres:5432/instamaps
   MEDIA_DIR: /data/media
 x-worker-env: &worker-env
@@ -110,6 +117,7 @@ services:
     environment:
       <<: *app-env
       JWT_SECRET: ${JWT_SECRET:?Run python infra/setup-env.py}
+      OTEL_SERVICE_NAME: instamaps-api
       CACHE_REDIS_URL: ${CACHE_REDIS_URL-redis://cache:6379/0}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-30}
       INSTAMAPS_PUBLIC_ORIGIN: ${INSTAMAPS_PUBLIC_ORIGIN:-}
@@ -130,6 +138,9 @@ services:
     networks: [private]
   publisher:
     <<: *worker-service
+    environment:
+      <<: *worker-env
+      OTEL_SERVICE_NAME: instamaps-publisher
     command: [python, -m, publisher]
     healthcheck:
       test: [CMD, python, -m, health, '9100', '45']
@@ -139,6 +150,9 @@ services:
       start_period: 15s
   dispatcher:
     <<: *worker-service
+    environment:
+      <<: *worker-env
+      OTEL_SERVICE_NAME: instamaps-dispatcher
     command: [python, -m, dispatcher]
     healthcheck:
       test: [CMD, python, -m, health, '9101', '45']
@@ -148,6 +162,9 @@ services:
       start_period: 15s
   worker:
     <<: *worker-service
+    environment:
+      <<: *worker-env
+      OTEL_SERVICE_NAME: instamaps-worker
     command: [celery, -A, jobs:app, worker, --loglevel=INFO, --pool=threads, '--concurrency=${CELERY_CONCURRENCY:-2}', '--hostname=celery@%h']
     volumes: [media_v3_data:/data/media:ro]
     healthcheck:
@@ -215,6 +232,53 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     networks: [private]
+  tempo-init:
+    image: grafana/tempo:2.7.2
+    profiles: [monitoring]
+    user: '0:0'
+    entrypoint: [chown, '10001:10001', /var/tempo]
+    volumes: [tempo_v3_data:/var/tempo]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    restart: 'no'
+    networks: [private]
+  tempo:
+    image: grafana/tempo:2.7.2
+    profiles: [monitoring]
+    user: '10001:10001'
+    command: ['-config.file=/etc/tempo.yml', '-target=all']
+    volumes:
+      - ./infra/tempo/tempo.yml:/etc/tempo.yml:ro
+      - tempo_v3_data:/var/tempo
+    ports: ['127.0.0.1:${TEMPO_PORT:-3200}:3200']
+    environment:
+      GOMEMLIMIT: 700MiB
+    mem_limit: 1g
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    depends_on:
+      tempo-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [private]
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.124.1
+    profiles: [monitoring]
+    command: ['--config=/etc/otelcol-contrib/config.yml']
+    volumes:
+      - ./infra/otel/collector.yml:/etc/otelcol-contrib/config.yml:ro
+    environment:
+      GOMEMLIMIT: 224MiB
+    mem_limit: 384m
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    depends_on:
+      tempo:
+        condition: service_started
+    restart: unless-stopped
+    networks: [private]
   prometheus:
     image: prom/prometheus:v3.3.0
     profiles: [monitoring]
@@ -256,3 +320,4 @@ volumes:
   media_v3_data:
   prometheus_v3_data:
   grafana_v3_data:
+  tempo_v3_data:

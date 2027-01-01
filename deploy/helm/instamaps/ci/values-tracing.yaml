@@ -1,0 +1,5 @@
+tracing:
+  enabled: true
+  otlpEndpoint: https://otel-collector.example.invalid:4318
+  sampler: parentbased_traceidratio
+  samplerArg: "0.25"

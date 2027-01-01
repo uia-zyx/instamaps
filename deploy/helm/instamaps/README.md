@@ -77,7 +77,21 @@ Configure image repository/tag (or digest), optional `imagePullSecrets`, trusted
 
 The optional `monitoring.serviceMonitor.enabled` creates four Prometheus Operator ServiceMonitors; configure your existing Operator selector/monitor namespace to pick them up. `monitoring.prometheusRule.enabled` adds release-scoped application alerts (requires ServiceMonitor). `monitoring.grafanaDashboard.enabled` creates a dashboard ConfigMap for a configured Grafana sidecar, with data source UID `instamaps-prometheus`; the chart does not install Grafana, Prometheus, CRDs or external exporters. The dashboard includes 29 real metric panels; DB/Redis/Kafka exporter panels show no data until those exporters are configured in the monitoring cluster. For default local full metrics use the Docker Compose monitoring profile, which provisions all four dependency exporters. Where several releases share Grafana/Prometheus, filter by the `instamaps_namespace`/`instamaps_release` labels emitted by ServiceMonitor before comparing their values.
 
-Nginx emits JSON access logs (request ID, method, URI path, status, duration), deliberately omitting query strings, Authorization headers, message bodies and tokens. It issues/replaces request IDs and forwards them to the backend. Rust uses structured JSON logging; infrastructure/worker errors remain local logs and Prometheus counters. WebSocket authentication is a first protocol frame, never a URL token. No OpenTelemetry/OTLP trace exporter is configured in this chart, and request IDs are **not** distributed tracing. Add a real instrumented SDK and collector before claiming end-to-end traces.
+Nginx emits JSON access logs (request ID, method, URI path, status, duration), deliberately omitting query strings, Authorization headers, message bodies and tokens. It issues/replaces request IDs and forwards them to the backend. Rust uses structured JSON logging; infrastructure/worker errors remain local logs and Prometheus counters. WebSocket authentication is a first protocol frame, never a URL token. Request IDs are **not** distributed tracing. Application OTLP exporters are disabled by default; the chart can opt into an existing trusted collector by explicitly setting the tracing values below. The chart does not provision a collector or Tempo, and the local Docker Compose monitoring profile supplies the verified local tracing topology.
+
+## Optional OpenTelemetry tracing
+
+`tracing.enabled=false` by default, with no OTLP endpoint injected. To use infrastructure you already operate, select an explicit base HTTP(S) collector URL and a sampling policy:
+
+```yaml
+tracing:
+  enabled: true
+  otlpEndpoint: https://otel-collector.monitoring.your-domain.example:4318
+  sampler: parentbased_traceidratio
+  samplerArg: "0.1"
+```
+
+The chart injects OTLP/HTTP protobuf configuration and fixed resource service names into the API, publisher, dispatcher and worker only; frontend is not instrumented. The SDK appends `/v1/traces` to the base endpoint. Empty endpoints, URL userinfo/query/fragment, explicit `/v1/traces` paths and invalid sample ratios are rejected during rendering. TLS hostname/certificate verification belongs to the SDK/endpoint. No external credentials, collector, public query service or billed external cluster is created by the chart. Route trace egress only to the actual trusted collector; configure its sanitization, storage, authentication and retention separately. The local Compose collector config is an example of a private allowlisted trace pipeline, not a production authentication boundary. To view traces, provision an existing Grafana Tempo datasource (or another compatible trace backend) in your monitoring cluster. Helm rendering is not a claim that external collection or live Kubernetes export has been deployed.
 
 ## Reproducible template checks
 
@@ -85,6 +99,7 @@ Nginx emits JSON access logs (request ID, method, URI path, status, duration), d
 helm lint deploy/helm/instamaps
 helm lint deploy/helm/instamaps -f deploy/helm/instamaps/ci/values-local.yaml
 helm lint deploy/helm/instamaps -f deploy/helm/instamaps/ci/values-multinode.yaml
+helm lint deploy/helm/instamaps -f deploy/helm/instamaps/ci/values-tracing.yaml
 helm template instamaps deploy/helm/instamaps -n instamaps
 python deploy/helm/check_render.py --helm helm
 ```

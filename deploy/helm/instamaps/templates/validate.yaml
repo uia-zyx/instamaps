@@ -20,3 +20,10 @@
 {{- end -}}
 {{- if and .Values.monitoring.prometheusRule.enabled (not .Values.monitoring.serviceMonitor.enabled) }}{{ fail "PrometheusRule requires ServiceMonitor for its scoped release labels" }}{{ end -}}
 {{- if not (has .Values.service.type (list "ClusterIP" "NodePort" "LoadBalancer")) }}{{ fail "frontend service type must be ClusterIP, NodePort, or LoadBalancer" }}{{ end -}}
+
+{{- if .Values.tracing.enabled -}}
+  {{- if not (regexMatch "^https?://[^/@?#[:space:]]+(/[^@?#[:space:]]*)?$" .Values.tracing.otlpEndpoint) }}{{ fail "tracing.enabled requires an explicit HTTP(S) collector base URL without userinfo/query/fragment" }}{{ end -}}
+  {{- if or (hasSuffix "/v1/traces" .Values.tracing.otlpEndpoint) (hasSuffix "/v1/traces/" .Values.tracing.otlpEndpoint) }}{{ fail "tracing.otlpEndpoint must be the OTLP base URL, not /v1/traces" }}{{ end -}}
+  {{- if not (has .Values.tracing.sampler (list "parentbased_traceidratio" "parentbased_always_on" "parentbased_always_off" "traceidratio" "always_on" "always_off")) }}{{ fail "unsupported OpenTelemetry sampler" }}{{ end -}}
+  {{- if and (hasSuffix "traceidratio" .Values.tracing.sampler) (not (regexMatch "^(0([.][0-9]+)?|1([.]0+)?)$" (toString .Values.tracing.samplerArg))) }}{{ fail "tracing.samplerArg must be between 0 and 1" }}{{ end -}}
+{{- end -}}

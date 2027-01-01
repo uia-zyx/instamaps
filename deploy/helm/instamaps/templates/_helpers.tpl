@@ -92,3 +92,20 @@ seccompProfile:
   value: /data/media
 {{- end }}
 {{- end -}}
+
+{{- define "instamaps.traceEnv" -}}
+{{- if .root.Values.tracing.enabled }}
+- name: OTEL_TRACES_ENABLED
+  value: "1"
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .root.Values.tracing.otlpEndpoint | quote }}
+- name: OTEL_EXPORTER_OTLP_PROTOCOL
+  value: http/protobuf
+- name: OTEL_SERVICE_NAME
+  value: {{ printf "instamaps-%s" .service | quote }}
+- name: OTEL_TRACES_SAMPLER
+  value: {{ .root.Values.tracing.sampler | quote }}
+- name: OTEL_TRACES_SAMPLER_ARG
+  value: {{ .root.Values.tracing.samplerArg | quote }}
+{{- end }}
+{{- end -}}

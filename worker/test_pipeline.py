@@ -1,6 +1,8 @@
 """Deterministic control-flow tests; DB/broker calls are mocked, not integration evidence."""
 import contextlib
 import json
+import logging
+import sys
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -8,6 +10,8 @@ from uuid import uuid4
 import dispatcher
 import jobs
 import publisher
+
+TRACEPARENT='00-0123456789abcdef0123456789abcdef-0123456789abcdef-01'
 
 
 class Result:
@@ -34,14 +38,16 @@ class FakeDB:
 
 class FakeProducer:
     def __init__(self, trace, fail=False):self.trace=trace; self.fail=fail; self.callback=None
-    def produce(self,topic,*,key,value,on_delivery):
+    def produce(self,topic,*,key,value,on_delivery,headers=None):
         self.trace.append(('kafka','produce',topic,key,json.loads(value))); self.callback=on_delivery
+        if headers is not None: self.trace.append(('kafka','headers',headers))
     def flush(self,_):
         self.trace.append(('kafka','flush')); self.callback(RuntimeError('unconfirmed') if self.fail else None,None); return 0
 
 
 class FakeMessage:
-    def __init__(self,payload): self.payload=payload
+    def __init__(self,payload,headers=None): self.payload=payload; self._headers=headers
+    def headers(self): return self._headers
     def value(self): return json.dumps(self.payload).encode()
     def topic(self): return 'instamaps.events.v1'
     def partition(self): return 2
@@ -67,6 +73,21 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(RuntimeError): publisher.publish_one(FakeProducer(self.trace,fail=True))
         self.assertFalse(self.sql_calls('SET published_at=now()'))
         self.assertIn(('outbox','rollback'),self.trace)
+    def test_outbox_traceparent_sent_only_in_kafka_headers(self):
+        row=dict(self.row(),traceparent=TRACEPARENT)
+        with patch.object(publisher,'connect',return_value=FakeDB(self.trace,'outbox',[row])):
+            self.assertTrue(publisher.publish_one(FakeProducer(self.trace)))
+        sent=next(x for x in self.trace if x[:2]==('kafka','produce'))
+        self.assertEqual(sent[-1],self.payload)
+        self.assertIn(('kafka','headers',[('traceparent',TRACEPARENT.encode('ascii'))]),self.trace)
+        self.assertNotIn('traceparent',sent[-1])
+        self.assertIn('o.traceparent',self.sql_calls('SELECT o.id')[0][2])
+    def test_outbox_malformed_traceparent_does_not_block_delivery(self):
+        row=dict(self.row(),traceparent='invalid-http-credentials')
+        with patch.object(publisher,'connect',return_value=FakeDB(self.trace,'outbox',[row])):
+            self.assertTrue(publisher.publish_one(FakeProducer(self.trace)))
+        self.assertTrue(self.sql_calls('SET published_at=now()'))
+        self.assertFalse(any(x[:2]==('kafka','headers') for x in self.trace))
     def test_invalid_outbox_is_quarantined_without_delivery(self):
         row=dict(self.row(),topic='post.deleted')
         with patch.object(publisher,'connect',return_value=FakeDB(self.trace,'outbox',[row])):
@@ -82,6 +103,26 @@ class PipelineTests(unittest.TestCase):
         sent=next(x for x in self.trace if x[:2]==('celery','enqueue'))
         self.assertEqual(sent[2]['args'],[self.event]); self.assertLess(self.trace.index(('receipt','commit')),self.trace.index(sent))
         self.assertLess(self.trace.index(sent), self.trace.index(self.sql_calls("SET status='queued'")[0]))
+    def test_dispatch_traceparent_in_durable_receipt_and_celery_header_only(self):
+        receipt={'status':'received','event_type':'post.created','payload':self.payload,'traceparent':TRACEPARENT}
+        def enqueue(*_,**kwargs): self.trace.append(('celery','enqueue',kwargs))
+        message=FakeMessage(self.payload,[('traceparent',TRACEPARENT.encode()),('baggage',b'ignore')])
+        with patch.object(dispatcher,'connect',side_effect=[FakeDB(self.trace,'receipt',[receipt]),FakeDB(self.trace,'mark')]), \
+             patch.object(dispatcher.process_event,'apply_async',side_effect=enqueue):
+            dispatcher.handoff(message)
+        receipt_sql=self.sql_calls('INSERT INTO public.instamaps_event_jobs')[0]
+        self.assertEqual(receipt_sql[3][-1],TRACEPARENT)
+        sent=next(x for x in self.trace if x[:2]==('celery','enqueue'))
+        self.assertEqual(sent[2],{'args':[self.event],'task_id':self.event,'headers':{'traceparent':TRACEPARENT}})
+        self.assertLess(self.trace.index(('receipt','commit')),self.trace.index(sent))
+    def test_dispatch_ambiguous_context_does_not_block_job(self):
+        receipt={'status':'received','event_type':'post.created','payload':self.payload}
+        message=FakeMessage(self.payload,[('traceparent',TRACEPARENT.encode()),('traceparent',TRACEPARENT.encode())])
+        with patch.object(dispatcher,'connect',side_effect=[FakeDB(self.trace,'receipt',[receipt]),FakeDB(self.trace,'mark')]), \
+             patch.object(dispatcher.process_event,'apply_async') as send:
+            dispatcher.handoff(message)
+        self.assertIsNone(self.sql_calls('INSERT INTO public.instamaps_event_jobs')[0][3][-1])
+        send.assert_called_once_with(args=[self.event],task_id=self.event)
     def test_enqueue_failure_has_durable_receipt_no_false_queued(self):
         receipt={'status':'received','event_type':'post.created','payload':self.payload}
         with patch.object(dispatcher,'connect',return_value=FakeDB(self.trace,'receipt',[receipt])), \
@@ -118,5 +159,47 @@ class PipelineTests(unittest.TestCase):
         send=next(x for x in self.trace if x[:2]==('celery','enqueue'))
         self.assertEqual(send[2],{'args':[self.event],'task_id':self.event})
         self.assertTrue(self.sql_calls('FOR UPDATE SKIP LOCKED')); self.assertTrue(self.sql_calls("SET status='queued'"))
+
+    def test_stale_job_recovery_reuses_only_stored_traceparent(self):
+        row={'event_id':self.event,'event_type':'post.created','traceparent':TRACEPARENT}
+        with patch.object(dispatcher,'connect',return_value=FakeDB(self.trace,'recovery',[row])), \
+             patch.object(dispatcher.process_event,'apply_async') as send:
+            dispatcher.recover_stale(limit=1)
+        send.assert_called_once_with(args=[self.event],task_id=self.event,headers={'traceparent':TRACEPARENT})
+        self.assertTrue(self.sql_calls('FOR UPDATE SKIP LOCKED'))
+        self.assertTrue(self.sql_calls("SET status='queued'"))
+    def test_stale_job_recovery_rejects_malformed_stored_context(self):
+        row={'event_id':self.event,'event_type':'post.created','traceparent':'invalid-credentials'}
+        with patch.object(dispatcher,'connect',return_value=FakeDB(self.trace,'recovery',[row])), \
+             patch.object(dispatcher.process_event,'apply_async') as send:
+            dispatcher.recover_stale(limit=1)
+        send.assert_called_once_with(args=[self.event],task_id=self.event)
+    def test_private_celery_lifecycle_drops_info_and_redacts_warning(self):
+        f=jobs._PrivateCeleryLifecycle()
+        record=logging.LogRecord('celery.app.trace',logging.INFO,__file__,1,'Task %s',('private-id',),None)
+        self.assertFalse(f.filter(record))
+        try:
+            raise ValueError('private body and broker URL')
+        except ValueError:
+            exc_info=sys.exc_info()
+        record=logging.LogRecord('celery.worker.request',logging.ERROR,__file__,1,'Task %s',('private-id',),exc_info)
+        self.assertTrue(f.filter(record))
+        self.assertEqual(record.getMessage(),'Celery lifecycle issue (details redacted): ValueError')
+        self.assertIsNone(record.exc_info)
+        self.assertIsNone(record.exc_text)
+        self.assertIsNone(record.stack_info)
+    def test_celery_retry_keeps_only_canonical_traceparent(self):
+        task=jobs.process_event
+        if not hasattr(task,'push_request'):
+            self.skipTest('lightweight mock lacks actual Celery request stack')
+        task.push_request(headers={'traceparent':TRACEPARENT,'baggage':'ignore','custom':'ignore'},retries=0)
+        try:
+            with patch.object(jobs,'run_job',return_value=('post.created','retrying',1)), \
+                 patch.object(task,'retry',side_effect=RuntimeError('retry sentinel')) as retry:
+                with self.assertRaisesRegex(RuntimeError,'retry sentinel'):
+                    task.run(self.event)
+            self.assertEqual(retry.call_args.kwargs['headers'],{'traceparent':TRACEPARENT})
+        finally:
+            task.pop_request()
 
 if __name__=='__main__':unittest.main()

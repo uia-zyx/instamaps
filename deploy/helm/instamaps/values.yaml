@@ -99,6 +99,14 @@ networkPolicy:
   monitoringNamespace: monitoring
   # No egress deny by default: external DB, Kafka, Redis and DNS may have variable private IPs.
   # Define egress rules matching your infrastructure separately before public production deployment.
+# Opt-in export to an already configured collector in your own trusted infrastructure.
+# Chart never installs a collector/Tempo or configures external trace delivery implicitly.
+tracing:
+  enabled: false
+  otlpEndpoint: "" # base HTTP(S) URL, e.g. http://otel-collector.monitoring.svc:4318
+  sampler: parentbased_traceidratio
+  samplerArg: "0.1"
+
 monitoring:
   scrapeAnnotations: true
   serviceMonitor:

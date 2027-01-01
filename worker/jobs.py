@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import logging
+import re
 import time
 from pathlib import Path
 from celery import Celery, signals
@@ -9,7 +11,43 @@ from psycopg.types.json import Jsonb
 from db import connect, ensure_schema
 from domain import analyze_media, parse_event, EVENT_TYPES
 from metrics import ACTIVE_JOBS, JOB_OUTCOMES, JOB_DURATION, LAST_LOOP, start_metrics
+from telemetry import celery_trace_headers, configure_tracing, traceparent_from_headers, trace_span
 import json
+
+log=logging.getLogger('jobs')
+
+
+class _PrivateCeleryLifecycle(logging.Filter):
+    """Celery's lifecycle loggers include UUIDs/URLs/exception representations.
+
+    Drop routine per-task noise; retain higher-severity operational signals with
+    no interpolation, tracebacks, or dynamic values other than safe class names.
+    Our own bounded job metrics and warnings remain enabled.
+    """
+    def filter(self,record):
+        if record.levelno < logging.WARNING:
+            return False
+        kind=record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else 'unknown'
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,79}',kind):
+            kind='unknown'
+        record.msg='Celery lifecycle issue (details redacted): %s'
+        record.args=(kind,)
+        record.exc_info=None
+        record.exc_text=None
+        record.stack_info=None
+        return True
+
+
+def _configure_private_worker_logs():
+    for name in ('celery.app.trace','celery.worker.strategy','celery.worker.request',
+                 'celery.worker.consumer.connection','celery.worker.consumer.consumer',
+                 'kombu.connection'):
+        logger=logging.getLogger(name)
+        if not any(isinstance(f,_PrivateCeleryLifecycle) for f in logger.filters):
+            logger.addFilter(_PrivateCeleryLifecycle())
+
+
+_configure_private_worker_logs()
 
 app = Celery('instamaps', broker=os.environ.get('CELERY_BROKER_URL','redis://redis:6379/0'))
 app.conf.update(task_serializer='json', accept_content=['json'], result_serializer='json',
@@ -21,8 +59,10 @@ app.conf.update(task_serializer='json', accept_content=['json'], result_serializ
 
 @signals.worker_ready.connect
 def metrics_ready(**_):
+    _configure_private_worker_logs()
     ensure_schema()
     start_metrics(9102)
+    configure_tracing('instamaps-worker')
 
 
 def project_post(db, post_id: int) -> dict:
@@ -60,6 +100,7 @@ def run_job(event_id: str) -> tuple[str,str,int]:
         except Exception as exc:
             # Retain only class, not file paths, tokens, SQL, or photo data.
             status = 'failed' if attempt >= 5 else 'retrying'
+            log.warning('Job processing %s: %s',status,type(exc).__name__)
             db.execute("""UPDATE public.instamaps_event_jobs SET status=%s,attempts=%s,last_error=%s,updated_at=now(),
                 completed_at=CASE WHEN %s='failed' THEN now() ELSE NULL END WHERE event_id=%s""",
                 (status,attempt,type(exc).__name__[:100],status,event_id))
@@ -72,17 +113,30 @@ def run_job(event_id: str) -> tuple[str,str,int]:
 @app.task(bind=True, name='instamaps.process_event', max_retries=None)
 def process_event(self,event_id: str):
     start = time.monotonic()
-    with ACTIVE_JOBS.track_inprogress():
-        try:
-            kind,outcome,attempt = run_job(event_id)
-        except Exception as exc:
-            JOB_OUTCOMES.labels('unknown','infrastructure_retry').inc()
-            raise self.retry(exc=RuntimeError(type(exc).__name__),countdown=min(60,2**min(self.request.retries+1,6)))
-        finally:
-            LAST_LOOP.set(time.time())
-        metric_type = kind if kind in EVENT_TYPES else 'unknown'
-        JOB_OUTCOMES.labels(metric_type,outcome).inc()
-        JOB_DURATION.labels(metric_type).observe(time.monotonic()-start)
-        if outcome == 'retrying':
-            raise self.retry(exc=RuntimeError('Transient event processing error'),countdown=min(60,2**attempt))
-        return outcome
+    try:
+        incoming=traceparent_from_headers(self.request.headers)
+    except Exception:
+        incoming=None
+    with trace_span('celery.process',incoming) as span:
+        # Preserve only the accepted traceparent on Celery retries. With no incoming
+        # context, an enabled worker may use its own new trace as retry parent.
+        retry_headers=celery_trace_headers(incoming or span.traceparent)
+        with ACTIVE_JOBS.track_inprogress():
+            try:
+                kind,outcome,attempt = run_job(event_id)
+            except Exception as exc:
+                span.event_type('unknown')
+                span.outcome('infrastructure_retry')
+                JOB_OUTCOMES.labels('unknown','infrastructure_retry').inc()
+                log.warning('Job infrastructure retry: %s',type(exc).__name__)
+                raise self.retry(exc=RuntimeError(type(exc).__name__),countdown=min(60,2**min(self.request.retries+1,6)),headers=retry_headers)
+            finally:
+                LAST_LOOP.set(time.time())
+            metric_type = kind if kind in EVENT_TYPES else 'unknown'
+            span.event_type(metric_type)
+            span.outcome(outcome)
+            JOB_OUTCOMES.labels(metric_type,outcome).inc()
+            JOB_DURATION.labels(metric_type).observe(time.monotonic()-start)
+            if outcome == 'retrying':
+                raise self.retry(exc=RuntimeError('Transient event processing error'),countdown=min(60,2**attempt),headers=retry_headers)
+            return outcome
