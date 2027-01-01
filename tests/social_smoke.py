@@ -58,7 +58,7 @@ def main():
     assert deleted['deleted_at'] is not None and not deleted.get('body'), 'deleted message body remains visible'
     # Bookmarks are private; comment editing/deletion only authors.
     pic=upload(owner,png(640,420))
-    post=request('/api/v1/posts','POST',{'title':f'Social example {RUN}','status':'published','image_ids':[pic['id']]},token=owner,expected=(200,201))
+    post=request('/api/v1/posts','POST',{'title':f'Social example {RUN}','status':'published','location':{'type':'Point','coordinates':[7.43,43.74]},'image_ids':[pic['id']]},token=owner,expected=(200,201))
     pid=post['id']
     request(f'/api/v1/posts/{pid}/bookmark','POST',token=friend,expected=(200,201))
     assert request(f'/api/v1/posts/{pid}/bookmark',token=friend)['bookmarked_by_me'] is True

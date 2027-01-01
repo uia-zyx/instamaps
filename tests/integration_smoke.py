@@ -173,6 +173,12 @@ def main():
     assert request(media['full_url'], token=owner)[:2] == b'\xff\xd8'
     marker = f'CI landscape {RUN}'
     payload = {'title': marker, 'description': 'Synthetic integration photograph', 'location': {'type': 'Point', 'coordinates': [7.43, 43.74]}, 'place_name': 'Test place', 'category': 'Nature', 'tags': ['landscape', 'integration'], 'image_ids': [media_id], 'status': 'published'}
+    # Publication requires a valid geotag; draft/archived records remain optional.
+    for bad_location in [None, {'type':'Point','coordinates':[181,0]},
+                         {'type':'Point','coordinates':[0,91]},
+                         {'type':'LineString','coordinates':[0,0]}]:
+        request('/api/v1/posts', 'POST', {**payload,'location':bad_location}, token=owner, expected=(400,422))
+    request('/api/v1/posts', 'POST', {k:v for k,v in payload.items() if k != 'location'}, token=owner, expected=(400,422))
     request('/api/v1/posts', 'POST', payload, token=visitor, expected=(400, 403, 404, 422))
     post = request('/api/v1/posts', 'POST', payload, token=owner, expected=(200, 201))
     pid = int(post['id'])
@@ -180,6 +186,31 @@ def main():
     assert request(media['thumb_url'])[:2] == b'\xff\xd8'
     retrieved = request(f'/api/v1/posts/{pid}')
     assert retrieved['location']['coordinates'] == [7.43, 43.74]
+    request(f'/api/v1/posts/{pid}', 'PATCH', {'location':None}, token=owner, expected=(400,422))
+    assert request(f'/api/v1/posts/{pid}')['location']['coordinates'] == [7.43,43.74]
+    # Bypassing the HTTP API must not circumvent the database publication guard.
+    sql(f"""DO $$ BEGIN
+      BEGIN
+        INSERT INTO instamaps_v3.posts(author_id,title,status,location)
+          VALUES({int(me['id'])},'ci geotag guard','published',NULL);
+        RAISE EXCEPTION 'expected insert rejection';
+      EXCEPTION WHEN check_violation THEN NULL; END;
+      BEGIN
+        UPDATE instamaps_v3.posts SET location=NULL WHERE id={pid};
+        RAISE EXCEPTION 'expected update rejection';
+      EXCEPTION WHEN check_violation THEN NULL; END;
+    END $$;""")
+    assert request(f'/api/v1/posts/{pid}')['location']['coordinates'] == [7.43,43.74]
+    pending = request('/api/v1/posts', 'POST', {**payload,'title':f'Pending geotag {RUN}','status':'draft','location':None}, token=owner, expected=(200,201))
+    pending_id = pending['id']
+    request(f'/api/v1/posts/{pending_id}', 'PATCH', {'status':'published'}, token=owner, expected=(400,422))
+    assert request(f'/api/v1/posts/{pending_id}',token=owner)['status'] == 'draft'
+    assert request(f'/api/v1/posts/{pending_id}', 'PATCH', {'status':'published','location':{'type':'Point','coordinates':[0,0]}}, token=owner)['status'] == 'published'
+    archived = request(f'/api/v1/posts/{pending_id}', 'PATCH', {'status':'archived','location':None}, token=owner)
+    assert archived['status'] == 'archived' and archived['location'] is None
+    request(f'/api/v1/posts/{pending_id}', 'PATCH', {'status':'published'}, token=owner, expected=(400,422))
+    request(f'/api/v1/posts/{pending_id}', 'DELETE', token=owner, expected=(204,))
+
     query = urllib.parse.urlencode({'title': marker, 'bbox': '7,43,8,44', 'limit': 20})
     assert pid in [p['id'] for p in request('/api/v1/posts?' + query)['posts']]
     query = urllib.parse.urlencode({'title': marker, 'bbox': '1,1,2,2'})

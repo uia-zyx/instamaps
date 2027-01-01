@@ -14,6 +14,9 @@ const title=ref(''),description=ref(''),place=ref(''),category=ref(''),tags=ref(
 const pictures=ref<Picture[]>([]),fileInput=ref<HTMLInputElement>(),loading=ref(false),saving=ref(false),error=ref(''),loadError=ref(''),progress=ref(''),dragging=ref(false)
 const coordinates=computed<[number,number]|null>(()=>{if(lat.value.trim()===''||lon.value.trim()==='')return null;const y=Number(lat.value),x=Number(lon.value);return Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x)<=180&&Math.abs(y)<=90?[x,y]:null})
 const invalidCoords=computed(()=>!!(lat.value.trim()||lon.value.trim())&&!coordinates.value)
+const geoRequired=computed(()=>status.value==='published')
+const geoReady=computed(()=>!invalidCoords.value&&(!geoRequired.value||!!coordinates.value))
+const publishReady=computed(()=>geoReady.value&&title.value.trim()!==''&&(!geoRequired.value||pictures.value.length>0))
 function release(p:Picture){if(p.preview)URL.revokeObjectURL(p.preview)}
 function clear(){pictures.value.forEach(release);pictures.value=[];title.value='';description.value='';place.value='';category.value='';tags.value='';lat.value='';lon.value='';status.value='published'}
 async function load(){
@@ -42,11 +45,12 @@ function addFiles(files:FileList|null){
 }
 function drop(event:DragEvent){dragging.value=false;addFiles(event.dataTransfer?.files||null)}
 function remove(index:number){const p=pictures.value[index];if(p)release(p);pictures.value.splice(index,1)}
-function setPoint(point:[number,number]){lon.value=String(point[0]);lat.value=String(point[1])}
+function setPoint(point:[number,number]){if(saving.value)return;lon.value=String(point[0]);lat.value=String(point[1])}
 async function submit(target:Post['status']){
  error.value=''
  if(!title.value.trim()){error.value='Введите название';return}
  if(invalidCoords.value){error.value='Введите корректные координаты: широта от −90 до 90, долгота от −180 до 180';return}
+ if(target==='published'&&!coordinates.value){error.value='Чтобы опубликовать фотографии, выберите точку на карте или введите координаты места съёмки.';return}
  if(target==='published'&&!pictures.value.length){error.value='Для публикации нужна хотя бы одна фотография';return}
  saving.value=true
  try{
@@ -78,9 +82,25 @@ onBeforeUnmount(()=>{controller?.abort();pictures.value.forEach(release)})
     <section class="panel form-stack"><h2><Icon name="edit"/>Описание</h2><label>Название <span class="accent">*</span><input v-model="title" required maxlength="160" placeholder="Название вашего кадра"></label><label>История<textarea v-model="description" rows="5" maxlength="4000" placeholder="Расскажите, что сделало это место особенным…"></textarea></label><div class="form-two"><label>Категория<input v-model="category" maxlength="80" placeholder="Например, Природа"></label><label>Теги<input v-model="tags" maxlength="300" placeholder="горы, лес, путешествие"></label></div></section>
    </div>
    <div class="publish-right">
-    <section class="panel form-stack"><h2><Icon name="location"/>Место съёмки</h2><label>Название места<input v-model="place" maxlength="200" placeholder="Город или место"></label><div class="publish-map"><MapCanvas :point="coordinates" picker @point="setPoint"/></div><div class="form-two"><label>Широта<input v-model="lat" inputmode="decimal" placeholder="59.9343"></label><label>Долгота<input v-model="lon" inputmode="decimal" placeholder="30.3351"></label></div><p v-if="invalidCoords" class="inline-error">Укажите корректные широту и долготу.</p><button v-if="coordinates" type="button" class="text-btn" @click="lat='';lon=''"><Icon name="close" :size="16"/>Убрать геопривязку</button><p class="muted small">Геопривязка необязательна. Публичные координаты увидят другие пользователи.</p></section>
-    <section class="panel form-stack"><h2>Видимость</h2><label for="post-state">Статус</label><select id="post-state" v-model="status"><option value="published">Опубликовано · видят все</option><option value="draft">Черновик · только я</option><option value="archived">Архив · только я</option></select><p v-if="error" class="inline-error" role="alert">{{error}}</p><p v-if="progress" class="muted small" role="status">{{progress}}</p><button class="button primary wide" :disabled="saving">{{saving?'Сохранение…':editing?'Сохранить изменения':status==='published'?'Опубликовать':'Сохранить'}}</button><button v-if="!editing&&status!=='draft'" class="button secondary wide" type="button" :disabled="saving" @click="submit('draft')">Сохранить черновик</button></section>
+    <section class="panel form-stack"><div class="section-header geo-header"><h2><Icon name="location"/>Место съёмки</h2><span class="publish-geo-badge" :class="{ready:coordinates}">{{coordinates?'Точка выбрана':geoRequired?'Обязательно':'Необязательно'}}</span></div>
+     <p id="geo-help" class="muted small">Для публикации нужна геометка. Выберите точку на карте или введите широту и долготу вручную. Координаты опубликованных фотографий видны всем.</p>
+     <label>Название места<input v-model="place" maxlength="200" placeholder="Город или место"></label>
+     <div class="publish-map"><MapCanvas :point="coordinates" picker @point="setPoint"/></div>
+     <div class="form-two"><label>Широта<input v-model="lat" inputmode="decimal" placeholder="от −90 до 90" :aria-required="geoRequired" :aria-invalid="invalidCoords" aria-describedby="geo-help geo-status" :disabled="saving"></label><label>Долгота<input v-model="lon" inputmode="decimal" placeholder="от −180 до 180" :aria-required="geoRequired" :aria-invalid="invalidCoords" aria-describedby="geo-help geo-status" :disabled="saving"></label></div>
+     <p id="geo-status" :class="invalidCoords||geoRequired&&!coordinates?'inline-error':'muted small'" role="status">{{invalidCoords?'Укажите широту от −90 до 90 и долготу от −180 до 180.':coordinates?'Геометка установлена.':geoRequired?'Выберите точку, чтобы опубликовать фотографии.':'Черновики и архив можно сохранить без геометки.'}}</p>
+     <button v-if="coordinates&&!geoRequired" type="button" class="text-btn" :disabled="saving" @click="lat='';lon=''"><Icon name="close" :size="16"/>Убрать геопривязку</button>
+    </section>
+    <section class="panel form-stack"><h2>Видимость</h2><label for="post-state">Статус</label><select id="post-state" v-model="status"><option value="published">Опубликовано · видят все</option><option value="draft">Черновик · только я</option><option value="archived">Архив · только я</option></select><p v-if="error" class="inline-error" role="alert">{{error}}</p><p v-if="progress" class="muted small" role="status">{{progress}}</p><button class="button primary wide" :disabled="saving||!publishReady">{{saving?'Сохранение…':editing?'Сохранить изменения':status==='published'?'Опубликовать':'Сохранить'}}</button><button v-if="!editing&&status!=='draft'" class="button secondary wide" type="button" :disabled="saving" @click="submit('draft')">Сохранить черновик</button></section>
    </div>
   </form>
  </section>
 </template>
+
+<style scoped>
+.geo-header { flex-wrap:wrap; gap:.6rem; }
+.geo-header h2 { margin:0; }
+.publish-geo-badge { border:1px solid currentColor; border-radius:999px; padding:.22rem .6rem; font-size:.72rem; color:#f0b970; white-space:nowrap; }
+.publish-geo-badge.ready { color:#82d8c0; }
+:global([data-theme="light"]) .publish-geo-badge { color:#8d5508; }
+:global([data-theme="light"]) .publish-geo-badge.ready { color:#176853; }
+</style>

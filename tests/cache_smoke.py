@@ -44,7 +44,7 @@ def verify():
     viewer, _, _ = register('cacheviewer')
     media = upload(owner, png(16, 16))['id']
     marker = f'Cache synthetic {RUN}'
-    payload = {'title':marker, 'description':'Synthetic public cache smoke', 'status':'published', 'image_ids':[media]}
+    payload = {'title':marker, 'description':'Synthetic public cache smoke', 'status':'published', 'location':{'type':'Point','coordinates':[7.43,43.74]}, 'image_ids':[media]}
     post = request('/api/v1/posts', 'POST', payload, token=owner, expected=(200,201))
     pid = int(post['id'])
     path = '/api/v1/posts?' + urllib.parse.urlencode({'title':marker,'limit':20})

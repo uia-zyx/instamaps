@@ -85,7 +85,7 @@ python infra/check_tracing_config.py       # topology and privacy invariants (re
 python infra/check_tracing_config.py --docker  # also native pinned-image validators
 # Equivalently, after generating .env:
 docker compose --profile monitoring run --rm --no-deps otel-collector validate --config=/etc/otelcol-contrib/config.yml
-docker compose --profile monitoring run --rm --no-deps tempo -config.file=/etc/tempo.yml -config.verify
+docker compose --profile monitoring run --rm --no-deps tempo -config.file=/etc/tempo.yml -config.verify=true
 ```
 
 The native validators check configuration, not end-to-end span delivery. The integration CI separately exercises a real API request, correlated asynchronous event spans and Tempo lookup. See [Collector configuration](https://opentelemetry.io/docs/collector/configuration/), [Tempo v2.7.2 local configuration](https://github.com/grafana/tempo/blob/v2.7.2/example/docker-compose/local/tempo.yaml) and [Tempo trace API](https://grafana.com/docs/tempo/latest/api_docs/).

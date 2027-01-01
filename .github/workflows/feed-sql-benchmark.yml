@@ -1,0 +1,27 @@
+name: Feed SQL plan diagnostic
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tests/benchmark_feed_sql.py
+      - .github/workflows/feed-sql-benchmark.yml
+permissions:
+  contents: read
+concurrency:
+  group: instamaps-feed-bench-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-postgis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real isolated PostGIS benchmark and result equivalence
+        run: python3 tests/benchmark_feed_sql.py --output tests/query-benchmark-results
+      - name: Upload SQL plans and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instamaps-feed-sql-benchmark
+          path: tests/query-benchmark-results/
+          if-no-files-found: warn

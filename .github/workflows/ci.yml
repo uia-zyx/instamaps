@@ -24,7 +24,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
           python3 infra/check_tracing_config.py
           docker compose --profile monitoring run --rm --no-deps otel-collector validate --config=/etc/otelcol-contrib/config.yml
-          docker compose --profile monitoring run --rm --no-deps tempo -config.file=/etc/tempo.yml -config.verify
+          docker compose --profile monitoring run --rm --no-deps tempo -config.file=/etc/tempo.yml -config.verify=true
       - name: Build and launch actual services
         run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
       - name: Worker domain tests

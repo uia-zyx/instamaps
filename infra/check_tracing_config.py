@@ -50,7 +50,7 @@ def check():
 
 def native():
     cmd=['docker','compose','--profile','monitoring','run','--rm','--no-deps']
-    for args in (['otel-collector','validate','--config=/etc/otelcol-contrib/config.yml'],['tempo','-config.file=/etc/tempo.yml','-config.verify']):
+    for args in (['otel-collector','validate','--config=/etc/otelcol-contrib/config.yml'],['tempo','-config.file=/etc/tempo.yml','-config.verify=true']):
         subprocess.run([*cmd,*args],cwd=ROOT,check=True)
     print('PASS: pinned Collector and Tempo native config validation in Docker')
 

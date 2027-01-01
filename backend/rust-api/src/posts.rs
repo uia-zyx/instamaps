@@ -89,6 +89,13 @@ fn clean_text(raw:&str,max:usize,required:bool)->Result<String>{
 fn clean_status(v:&str)->Result<String>{
     match v { "published"|"draft"|"archived"=>Ok(v.into()),_=>Err(ApiError::bad("Invalid post status")) }
 }
+fn require_publish_location(old_status:Option<&str>,new_status:&str,location_set:bool,valid_location:bool)->Result<()> {
+    // Existing legacy published rows may be edited without changing their location or status.
+    if new_status=="published" && (old_status!=Some("published") || location_set) && !valid_location {
+        return Err(ApiError::bad("Published posts require a valid geotag (WGS84 GeoJSON Point)"));
+    }
+    Ok(())
+}
 fn clean_tags(vals:Vec<String>)->Result<Vec<String>>{
     if vals.len()>20 {return Err(ApiError::bad("At most 20 tags allowed"));}
     let mut keys=HashSet::new();
@@ -252,6 +259,7 @@ pub(crate) async fn create(State(s):State<AppState>,headers:HeaderMap,Json(b):Js
     check_images(&b.image_ids)?;
     if status=="published" && b.image_ids.is_empty(){return Err(ApiError::bad("Published posts require at least one uploaded image"));}
     if let Some(ref p)=b.location{p.validate()?;}
+    require_publish_location(None,&status,true,b.location.is_some())?;
     let (lon,lat)=b.location.map(|p|(Some(p.coordinates[0]),Some(p.coordinates[1]))).unwrap_or((None,None));
     let mut tx=s.db.begin().await?;
     let id=sqlx::query_scalar::<_,i64>("INSERT INTO instamaps_v3.posts(author_id,title,description,place_name,category,tags,status,location) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($8,$9),4326) END) RETURNING id")
@@ -262,11 +270,11 @@ pub(crate) async fn create(State(s):State<AppState>,headers:HeaderMap,Json(b):Js
     tx.commit().await?;
     Ok((StatusCode::CREATED,Json(view_post(&s,id,owner).await?)))
 }
-async fn lock_owned(tx:&mut Transaction<'_,Postgres>,id:i64,owner:i64)->Result<String>{
-    let row=sqlx::query("SELECT author_id,status FROM instamaps_v3.posts WHERE id=$1 FOR UPDATE")
+async fn lock_owned(tx:&mut Transaction<'_,Postgres>,id:i64,owner:i64)->Result<(String,bool)>{
+    let row=sqlx::query("SELECT author_id,status,coalesce(NOT ST_IsEmpty(location) AND ST_X(location) BETWEEN -180 AND 180 AND ST_Y(location) BETWEEN -90 AND 90,false) AS valid_location FROM instamaps_v3.posts WHERE id=$1 FOR UPDATE")
         .bind(id).fetch_optional(&mut **tx).await?.ok_or_else(ApiError::missing)?;
     if row.try_get::<i64,_>("author_id")?!=owner {return Err(ApiError::forbidden());}
-    Ok(row.try_get("status")?)
+    Ok((row.try_get("status")?,row.try_get("valid_location")?))
 }
 pub(crate) async fn update(State(s):State<AppState>,headers:HeaderMap,Path(id):Path<i64>,Json(b):Json<UpdatePost>)->Result<Json<Value>>{
     let owner=auth::require_user(&s,&headers).await?;
@@ -282,7 +290,8 @@ pub(crate) async fn update(State(s):State<AppState>,headers:HeaderMap,Path(id):P
     if let Some(ref p)=location {p.validate()?;}
     let (lon,lat)=location.map(|p|(Some(p.coordinates[0]),Some(p.coordinates[1]))).unwrap_or((None,None));
     let mut tx=s.db.begin().await?;
-    let old_status=lock_owned(&mut tx,id,owner).await?;
+    let (old_status,old_valid_location)=lock_owned(&mut tx,id,owner).await?;
+    require_publish_location(Some(&old_status),status.as_deref().unwrap_or(&old_status),location_set,if location_set {lon.is_some()} else {old_valid_location})?;
     if let Some(ref imgs)=b.image_ids {replace_images(&mut tx,id,owner,imgs).await?;}
     if status.as_deref().unwrap_or(&old_status)=="published" {
         let images=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM instamaps_v3.post_images WHERE post_id=$1").bind(id).fetch_one(&mut *tx).await?;
@@ -357,6 +366,23 @@ mod tests{
         assert!(parse_bbox("NaN,0,180,90").is_err());
         assert!(parse_bbox("0,5,4,0").is_err());
         assert!(parse_bbox("200,0,4,5").is_err());
+    }
+    #[test] fn publication_requires_a_valid_geotag(){
+        assert!(require_publish_location(None,"published",true,false).is_err());
+        assert!(require_publish_location(None,"published",true,true).is_ok());
+        assert!(require_publish_location(Some("draft"),"published",false,false).is_err());
+        assert!(require_publish_location(Some("draft"),"published",false,true).is_ok());
+        assert!(require_publish_location(Some("archived"),"published",true,false).is_err());
+        assert!(require_publish_location(Some("published"),"published",true,false).is_err());
+        assert!(require_publish_location(Some("published"),"published",false,false).is_ok());
+        assert!(require_publish_location(Some("published"),"archived",true,false).is_ok());
+        assert!(require_publish_location(None,"draft",false,false).is_ok());
+        let p=Point{kind:"Point".into(),coordinates:[0.,0.]};
+        assert!(p.validate().is_ok());
+        for coordinates in [[181.,0.],[0.,91.],[f64::NAN,0.]] {
+            assert!(Point{kind:"Point".into(),coordinates}.validate().is_err());
+        }
+        assert!(Point{kind:"LineString".into(),coordinates:[0.,0.]}.validate().is_err());
     }
     #[test] fn tags_and_null_patch(){
         assert_eq!(clean_tags(vec!["#Forest".into(),"forest".into()]).unwrap(), vec!["Forest"]);
