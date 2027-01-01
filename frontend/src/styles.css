@@ -164,7 +164,7 @@ small,.small{font-size:12px}
 .map-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(225px,.8fr);gap:20px;align-items:start}
 .map-main{position:relative;min-width:0}
 .map-frame{position:relative;height:100%;min-height:220px;border-radius:var(--radius);overflow:hidden;background:#dce7dc;border:1px solid var(--line)}
-.map-canvas{position:absolute;inset:0}
+.map-canvas,.map-canvas.maplibregl-map{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0}
 .map-info{position:absolute;z-index:1;top:12px;left:12px;max-width:calc(100% - 70px);border-radius:8px;font-size:11px;background:var(--surface);color:var(--ink);padding:7px 10px;box-shadow:var(--shadow);pointer-events:none}
 .map-info.bottom{top:auto;bottom:30px}
 .map-main>.map-frame{height:min(68vh,670px);min-height:440px}

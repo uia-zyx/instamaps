@@ -8,6 +8,8 @@ const emit=defineEmits<{select:[id:number];point:[coords:[number,number]];bounds
 const el=ref<HTMLDivElement>(),offlineEl=ref<HTMLDivElement>(),error=ref(''),ready=ref(false),fallback=ref(false)
 let map:Map|undefined;let markers:Marker[]=[];let pointMarker:Marker|undefined;let resize:ResizeObserver|undefined
 let alive=true
+let startupTimer:ReturnType<typeof setTimeout>|undefined
+function clearStartupTimer(){if(startupTimer!==undefined){clearTimeout(startupTimer);startupTimer=undefined}}
 const style:StyleSpecification={
  version:8,
  sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'}},
@@ -46,7 +48,8 @@ function selectOfflinePoint(event:MouseEvent){
  emit('point',[Number((w+x*(e-w)).toFixed(6)),Number((n-y*(n-s)).toFixed(6))])
 }
 function switchToOffline(){
- if(fallback.value)return
+ if(fallback.value||!alive)return
+ clearStartupTimer()
  fallback.value=true;ready.value=true;error.value='Подложка недоступна. Координатная сетка без картографических данных.'
  offlineFit()
  // MapLibre error callbacks run inside the rendering loop; dispose after it unwinds.
@@ -84,7 +87,8 @@ onMounted(()=>{
  try{
   map=new maplibregl.Map({container:el.value,style:import.meta.env.VITE_MAP_STYLE_URL||style,center:[35,48],zoom:3,minZoom:1,maxZoom:19,attributionControl:{compact:true},renderWorldCopies:false})
   map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right')
-  map.on('load',()=>{ready.value=true;refreshMarkers();refreshPoint();fit();reportBounds()})
+  startupTimer=setTimeout(()=>{if(!ready.value)switchToOffline()},8000)
+  map.on('load',()=>{if(fallback.value)return;clearStartupTimer();ready.value=true;map?.resize();refreshMarkers();refreshPoint();fit();reportBounds()})
   map.on('error',switchToOffline)
   map.on('moveend',reportBounds)
   map.on('click',e=>{if(props.picker)emit('point',[Number(e.lngLat.lng.toFixed(6)),Number(e.lngLat.lat.toFixed(6))])})
@@ -98,7 +102,7 @@ watch(()=>props.selected,()=>{
 })
 watch(()=>props.point,()=>{refreshPoint()},{deep:true})
 watch(offlineBounds,()=>{if(fallback.value)reportBounds()})
-onBeforeUnmount(()=>{alive=false;resize?.disconnect();map?.remove();map=undefined})
+onBeforeUnmount(()=>{alive=false;clearStartupTimer();resize?.disconnect();map?.remove();map=undefined})
 defineExpose({fit})
 </script>
 <template>
