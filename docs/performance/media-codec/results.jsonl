@@ -1,0 +1,41 @@
+{"kind": "landscape", "side": 2048, "codec": "jpeg-baseline", "bytes": 380434, "encode_ms": 26.45, "decode_ms": 18.9, "psnr_db": 38.91}
+{"kind": "landscape", "side": 2048, "codec": "jpeg-progressive", "bytes": 361448, "encode_ms": 88.17, "decode_ms": 48.57, "psnr_db": 38.91}
+{"kind": "landscape", "side": 2048, "codec": "webp-q89", "bytes": 383216, "encode_ms": 401.88, "decode_ms": 103.21, "psnr_db": 41.57}
+{"kind": "landscape", "side": 2048, "codec": "avif-q75", "bytes": 280344, "encode_ms": 3703.45, "decode_ms": 137.47, "psnr_db": 39.84}
+{"kind": "landscape", "side": 1280, "codec": "jpeg-baseline", "bytes": 105081, "encode_ms": 14.52, "decode_ms": 11.21, "psnr_db": 42.1}
+{"kind": "landscape", "side": 1280, "codec": "jpeg-progressive", "bytes": 100469, "encode_ms": 46.91, "decode_ms": 21.06, "psnr_db": 42.1}
+{"kind": "landscape", "side": 1280, "codec": "webp-q89", "bytes": 67930, "encode_ms": 331.41, "decode_ms": 32.21, "psnr_db": 41.95}
+{"kind": "landscape", "side": 1280, "codec": "avif-q75", "bytes": 57152, "encode_ms": 1519.56, "decode_ms": 34.21, "psnr_db": 41.59}
+{"kind": "landscape", "side": 400, "codec": "jpeg-baseline", "bytes": 10785, "encode_ms": 0.85, "decode_ms": 1.04, "psnr_db": 42.55}
+{"kind": "landscape", "side": 400, "codec": "jpeg-progressive", "bytes": 10585, "encode_ms": 4.74, "decode_ms": 1.48, "psnr_db": 42.55}
+{"kind": "landscape", "side": 400, "codec": "webp-q89", "bytes": 5462, "encode_ms": 28.08, "decode_ms": 3.93, "psnr_db": 42.58}
+{"kind": "landscape", "side": 400, "codec": "avif-q75", "bytes": 3739, "encode_ms": 48.35, "decode_ms": 34.57, "psnr_db": 42.78}
+{"kind": "texture", "side": 2048, "codec": "jpeg-baseline", "bytes": 1104972, "encode_ms": 117.23, "decode_ms": 93.56, "psnr_db": 35.38}
+{"kind": "texture", "side": 2048, "codec": "jpeg-progressive", "bytes": 1044094, "encode_ms": 211.19, "decode_ms": 66.18, "psnr_db": 35.38}
+{"kind": "texture", "side": 2048, "codec": "webp-q89", "bytes": 1119036, "encode_ms": 844.12, "decode_ms": 125.23, "psnr_db": 40.76}
+{"kind": "texture", "side": 2048, "codec": "avif-q75", "bytes": 907685, "encode_ms": 2736.39, "decode_ms": 81.84, "psnr_db": 37.59}
+{"kind": "texture", "side": 1280, "codec": "jpeg-baseline", "bytes": 321176, "encode_ms": 34.63, "decode_ms": 16.07, "psnr_db": 36.07}
+{"kind": "texture", "side": 1280, "codec": "jpeg-progressive", "bytes": 302803, "encode_ms": 41.33, "decode_ms": 26.37, "psnr_db": 36.07}
+{"kind": "texture", "side": 1280, "codec": "webp-q89", "bytes": 324638, "encode_ms": 213.45, "decode_ms": 33.66, "psnr_db": 40.8}
+{"kind": "texture", "side": 1280, "codec": "avif-q75", "bytes": 258035, "encode_ms": 1363.48, "decode_ms": 99.59, "psnr_db": 38.54}
+{"kind": "texture", "side": 400, "codec": "jpeg-baseline", "bytes": 18278, "encode_ms": 0.8, "decode_ms": 3.56, "psnr_db": 41.33}
+{"kind": "texture", "side": 400, "codec": "jpeg-progressive", "bytes": 17150, "encode_ms": 6.95, "decode_ms": 1.88, "psnr_db": 41.33}
+{"kind": "texture", "side": 400, "codec": "webp-q89", "bytes": 13990, "encode_ms": 17.76, "decode_ms": 5.86, "psnr_db": 40.83}
+{"kind": "texture", "side": 400, "codec": "avif-q75", "bytes": 8685, "encode_ms": 140.43, "decode_ms": 8.75, "psnr_db": 40.73}
+{"kind": "graphic", "side": 2048, "codec": "jpeg-baseline", "bytes": 133840, "encode_ms": 11.71, "decode_ms": 20.71, "psnr_db": 39.42}
+{"kind": "graphic", "side": 2048, "codec": "jpeg-progressive", "bytes": 130508, "encode_ms": 51.23, "decode_ms": 33.01, "psnr_db": 39.42}
+{"kind": "graphic", "side": 2048, "codec": "webp-q89", "bytes": 44268, "encode_ms": 258.1, "decode_ms": 40.85, "psnr_db": 39.34}
+{"kind": "graphic", "side": 2048, "codec": "avif-q75", "bytes": 21634, "encode_ms": 2026.18, "decode_ms": 30.7, "psnr_db": 39.54}
+{"kind": "graphic", "side": 1280, "codec": "jpeg-baseline", "bytes": 89408, "encode_ms": 6.06, "decode_ms": 5.82, "psnr_db": 38.0}
+{"kind": "graphic", "side": 1280, "codec": "jpeg-progressive", "bytes": 89870, "encode_ms": 13.65, "decode_ms": 19.65, "psnr_db": 38.0}
+{"kind": "graphic", "side": 1280, "codec": "webp-q89", "bytes": 28516, "encode_ms": 110.44, "decode_ms": 10.66, "psnr_db": 38.11}
+{"kind": "graphic", "side": 1280, "codec": "avif-q75", "bytes": 18830, "encode_ms": 649.66, "decode_ms": 17.86, "psnr_db": 38.21}
+{"kind": "graphic", "side": 400, "codec": "jpeg-baseline", "bytes": 18478, "encode_ms": 0.63, "decode_ms": 0.61, "psnr_db": 33.62}
+{"kind": "graphic", "side": 400, "codec": "jpeg-progressive", "bytes": 18642, "encode_ms": 1.58, "decode_ms": 1.29, "psnr_db": 33.62}
+{"kind": "graphic", "side": 400, "codec": "webp-q89", "bytes": 7942, "encode_ms": 21.21, "decode_ms": 3.33, "psnr_db": 33.83}
+{"kind": "graphic", "side": 400, "codec": "avif-q75", "bytes": 5716, "encode_ms": 39.95, "decode_ms": 5.88, "psnr_db": 33.8}
+{"kind": "video", "codec": "h264-veryfast", "bytes": 677058, "encode_ms": 2314.44, "decode_ms": 715.26, "ssim": 0.978382}
+{"kind": "video", "codec": "h264-fast", "bytes": 762816, "encode_ms": 2813.77, "decode_ms": 431.65, "ssim": 0.979073}
+{"kind": "video", "codec": "h264-medium", "bytes": 758580, "encode_ms": 2270.05, "decode_ms": 808.53, "ssim": 0.97914}
+{"kind": "video", "codec": "vp9", "bytes": 857230, "encode_ms": 4479.92, "decode_ms": 334.55, "ssim": 0.996531}
+{"kind": "video", "codec": "av1", "bytes": 655473, "encode_ms": 10654.14, "decode_ms": 613.33, "ssim": 0.979762}

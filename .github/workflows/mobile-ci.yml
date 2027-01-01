@@ -54,7 +54,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   ios:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_ios
+    # Standard macOS runners are free for public repositories. Retain the
+    # explicit dispatch for private repos so a visibility change cannot create
+    # unexpected macOS usage. No signing or distribution.
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private) || (github.event_name == 'workflow_dispatch' && inputs.build_ios)
     runs-on: macos-26
     timeout-minutes: 30
     env:
