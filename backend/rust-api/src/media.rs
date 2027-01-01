@@ -257,9 +257,11 @@ async fn upload_for(s:AppState,owner:i64,chat:Option<i64>,mut multipart:Multipar
     let relative=name(id,info.full());
     let keys=[relative.clone(),name(id,Variant::Preview),name(id,Variant::Thumb)];
     for key in &keys {
-        if s.storage.put_file(&store,key,&temp.0.join(key)).await.is_err(){
+        if let Err(error)=s.storage.put_file(&store,key,&temp.0.join(key)).await{
+            // StorageError has only fixed labels, not raw provider/IO errors.
+            tracing::warn!(target:"instamaps_api::storage",storage_operation="publish_media",storage_error_class=?error,"Media upload storage unavailable");
             for cleanup in &keys{let _=s.storage.delete(&store,cleanup).await;}
-            return Err(ApiError::internal());
+            return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE,"Media storage unavailable"));
         }
     }
     // Files are unreachable until database commit. Insert ownership and event in one transaction.

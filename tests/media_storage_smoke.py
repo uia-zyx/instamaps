@@ -7,6 +7,7 @@ run it against a production installation. No credentials or media data printed.
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -22,7 +23,11 @@ CONFIG={name:{'endpoint':'http://s3-test:8333','bucket':bucket,'region':'us-east
 
 
 def compose(*args,env=None,timeout=240):
-    p=subprocess.run(['docker','compose',*args],cwd=ROOT,env=env or {**os.environ,'MEDIA_STORE_ENV_FILE':'.env.media'},capture_output=True,text=True,timeout=timeout)
+    try:
+        p=subprocess.run(['docker','compose',*args],cwd=ROOT,env=env or {**os.environ,'MEDIA_STORE_ENV_FILE':'.env.media'},capture_output=True,text=True,timeout=timeout)
+    except subprocess.TimeoutExpired:
+        service=next((a for a in args if a in ('s3-test','s3-test-init','backend','worker')), 'stack')
+        raise RuntimeError(f'Docker compose step timed out: {service}') from None
     if p.returncode:
         # Never output arbitrary Compose stderr: it can contain interpolated
         # environment variables and credentials. Report bounded reason labels.
@@ -44,7 +49,12 @@ def compose(*args,env=None,timeout=240):
 
 def switch(default):
     env={**os.environ,'MEDIA_STORES_JSON':json.dumps(CONFIG,separators=(',',':')),'MEDIA_DEFAULT_STORE':default,'MEDIA_STORE_ENV_FILE':'.env.media'}
-    compose('up','-d','--no-deps','--force-recreate','backend','worker',env=env,timeout=240)
+    print(f'Switching disposable media store to {default}',flush=True)
+    # This fixture is disposable, and no active user connections/media jobs
+    # should remain. Production retains its longer graceful-shutdown policy.
+    # A 240s shutdown grace plus a 240s client timeout previously hid the
+    # original remote upload failure during cleanup.
+    compose('up','-d','--no-deps','--no-build','--force-recreate','--timeout','15','backend','worker',env=env,timeout=120)
     deadline=time.monotonic()+80
     while time.monotonic()<deadline:
         try:request('/health/ready');return
@@ -89,6 +99,56 @@ print('PASS')'''
     return expected
 
 
+def storage_failure_snapshot():
+    # Capture diagnostics BEFORE replacing the failed container. Do not dump
+    # arbitrary logs: they may contain endpoints, signed requests or secrets.
+    try:
+        logs=compose('--profile','object-storage','logs','--no-color','--tail','300','backend',timeout=15)
+    except Exception:
+        print('Storage diagnostic unavailable before restore',flush=True)
+        return
+    operations={'put','head','get_range','delete','multipart_begin','multipart_part','multipart_complete','publish_media'}
+    classes={'not_found','unauthenticated','permission_denied','not_supported','precondition','provider_or_transport','Unavailable','InvalidConfig','InvalidKey','UnknownStore','NotFound','TooLarge','InvalidRange'}
+    found=0
+    for line in logs.splitlines():
+        # JSON and plain tracing outputs supported; output only allowlisted labels.
+        op=re.search(r"[\"']?storage_operation[\"']?[=:]\s*[\"']?([a-z_]+)",line)
+        error=re.search(r"[\"']?storage_error_class[\"']?[=:]\s*[\"']?([a-zA-Z_]+)",line)
+        if op and error and op.group(1) in operations and error.group(1) in classes:
+            print(f'Storage diagnostic: operation={op.group(1)} class={error.group(1)}',flush=True)
+            found+=1
+    if not found:print('No typed storage failure recorded before restore',flush=True)
+
+
+def preflight():
+    # Verify live write/read/delete, not merely bucket metadata availability.
+    # Temporary unique keys are synthetic; no production data is touched.
+    probe='''import os,boto3,time,uuid,urllib.request,urllib.error
+from botocore.config import Config
+from botocore.exceptions import ClientError
+c=boto3.client('s3',endpoint_url='http://s3-test:8333',region_name='us-east-1',aws_access_key_id=os.environ['MEDIA_DEV_ACCESS_KEY'],aws_secret_access_key=os.environ['MEDIA_DEV_SECRET_KEY'],config=Config(signature_version='s3v4',s3={'addressing_style':'path'},connect_timeout=3,read_timeout=5,retries={'max_attempts':1}))
+for bucket in ('instamaps-media','instamaps-media-alt'):
+ key='ci-storage-readiness-'+uuid.uuid4().hex;payload=b'instamaps synthetic readiness'
+ for attempt in range(10):
+  try:
+   c.put_object(Bucket=bucket,Key=key,Body=payload)
+   body=c.get_object(Bucket=bucket,Key=key)['Body']
+   try: assert body.read()==payload
+   finally: body.close()
+   try: urllib.request.urlopen('http://s3-test:8333/'+bucket+'/'+key,timeout=3)
+   except urllib.error.HTTPError as error: assert error.code in (401,403,404)
+   else: raise AssertionError('Private bucket exposed a test object')
+   c.delete_object(Bucket=bucket,Key=key)
+   break
+  except ClientError as error:
+   if attempt==9: raise
+   time.sleep(2)
+ else: raise AssertionError('Private storage readiness failed')
+print('PASS')'''
+    assert compose('--profile','object-storage','run','--rm','s3-test-init','python','-c',probe,timeout=180)=='PASS'
+    print('PASS: both private S3 buckets accepted signed PUT/GET/DELETE; anonymous read denied',flush=True)
+
+
 def main():
     if os.environ.get('INSTAMAPS_STORAGE_SMOKE')!='1':
         raise SystemExit('Set INSTAMAPS_STORAGE_SMOKE=1 only on disposable CI stack')
@@ -109,6 +169,7 @@ def main():
 from botocore.config import Config
 c=boto3.client('s3',endpoint_url='http://s3-test:8333',region_name='us-east-1',aws_access_key_id=os.environ['MEDIA_DEV_ACCESS_KEY'],aws_secret_access_key=os.environ['MEDIA_DEV_SECRET_KEY'],config=Config(signature_version='s3v4',s3={'addressing_style':'path'}));c.create_bucket(Bucket='instamaps-media-alt')'''
     compose('--profile','object-storage','run','--rm','s3-test-init','python','-c',create)
+    preflight()
     try:
         switch('dev');remote=upload(owner,png(180,120,1));dev_hash=verify_remote(owner,peer,remote,'dev')
         async_job=submit(owner,png(1024,512),projection='equirectangular')
@@ -127,9 +188,14 @@ c=boto3.client('s3',endpoint_url='http://s3-test:8333',region_name='us-east-1',a
         for asset,expected in [(original,old_hash),(remote,dev_hash),(second,alt_hash),(async_pano,async_hash)]:
             assert hashlib.sha256(request(asset['full_url'],token=owner)).hexdigest()==expected
         print('PASS: real private S3 storage, separate named buckets, auth, worker analysis, local/S3 reads preserved on default switch')
-    finally:
-        # Preserve both registry IDs while restoring new uploads to local. Never
-        # delete persistent data here; the disposable CI teardown owns its volumes.
-        switch('local')
+    except BaseException:
+        storage_failure_snapshot()
+        # The successful path already restores local. On failure make a
+        # bounded best effort, but never replace the original assertion/error.
+        try:
+            switch('local')
+        except Exception:
+            print('Unable to restore disposable local store; CI teardown will remove this isolated stack',flush=True)
+        raise
 
 if __name__=='__main__':main()
