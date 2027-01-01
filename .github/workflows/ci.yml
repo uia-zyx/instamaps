@@ -46,9 +46,30 @@ jobs:
               time.sleep(2)
           else: raise SystemExit('Monitoring targets did not become healthy')
           PY
+      - name: Grafana dashboard provisioning
+        run: |
+          python3 - <<'PY'
+          import base64, json, time, urllib.request
+          from pathlib import Path
+          config = dict(line.split('=',1) for line in Path('.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
+          auth = 'Basic ' + base64.b64encode(('admin:' + config['GRAFANA_ADMIN_PASSWORD']).encode()).decode()
+          for _ in range(60):
+              try:
+                  request = urllib.request.Request('http://127.0.0.1:3000/api/dashboards/uid/instamaps-overview', headers={'Authorization':auth})
+                  with urllib.request.urlopen(request, timeout=5) as response:
+                      result = json.load(response)['dashboard']
+                  assert result['uid'] == 'instamaps-overview'
+                  assert len(result['panels']) == 20
+                  print('Provisioned Grafana dashboard:', result['title'], '20 panels')
+                  break
+              except Exception:
+                  time.sleep(2)
+          else:
+              raise SystemExit('Provisioned Grafana dashboard not available')
+          PY
       - name: Browser setup
         run: |
-          python3 -m pip install --disable-pip-version-check playwright==1.58.2
+          python3 -m pip install --disable-pip-version-check playwright==1.58.0
           python3 -m playwright install --with-deps chromium
       - name: Real desktop and mobile UI
         run: python3 tests/browser_smoke.py
