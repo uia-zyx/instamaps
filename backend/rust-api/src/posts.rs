@@ -32,6 +32,7 @@ pub(crate) struct Filters {
     category: Option<String>,
     category_id: Option<i64>,
     author_id: Option<i64>,
+    following: bool,
     tags: Option<String>,
     tag_ids: Option<String>,
     #[serde(rename="tag_ids[]")]
@@ -144,14 +145,21 @@ async fn validate_polygon(s:&AppState,wkt:&str)->Result<()> {
 
 pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Query<Filters>)->Result<Json<Value>>{
     let viewer=auth::viewer(&s,&headers).await?.unwrap_or(0);
+    let following=f.following;
+    if following && viewer==0 {return Err(ApiError::unauthorized());}
     let status=f.status.as_deref().map(clean_status).transpose()?;
+    if following && status.as_deref().is_some_and(|st|st!="published"){
+        return Err(ApiError::bad("Following feed only supports published posts"));
+    }
     if status.as_deref().is_some_and(|st|st!="published") && viewer==0 {
         return Err(ApiError::unauthorized());
     }
     if f.category_id.is_some() || f.tag_ids.is_some() || f.tag_ids_legacy.is_some() {
         return Err(ApiError::bad("Legacy numeric category/tag IDs are not mapped; use category or tags"));
     }
-    let include_own=viewer>0 && (f.author_id==Some(viewer) || status.as_deref().is_some_and(|v|v!="published"));
+    // Following is a separate, authenticated public-visibility scope: never include
+    // the viewer's drafts/archives, even if an author filter selects the viewer.
+    let include_own=!following && viewer>0 && (f.author_id==Some(viewer) || status.as_deref().is_some_and(|v|v!="published"));
     let (offset,limit)=page(f.offset.or(f.skip_offset),f.limit)?;
     let search=f.title.or(f.q).map(|v|clean_text(&v,120,false)).transpose()?.filter(|v|!v.is_empty()).map(|v|literal_pattern(&v));
     let category=f.category.map(|v|clean_text(&v,100,false)).transpose()?.filter(|v|!v.is_empty());
@@ -175,7 +183,7 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Que
     // Only public anonymous responses are eligible. Hash canonical *validated bind values*,
     // not raw URLs. Keep exact case for DB collation consistency, normalize absent defaults,
     // and include every filter and pagination field. Any auth/cookie bypasses the shared cache.
-    let query_key=if viewer==0 && !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE) {
+    let query_key=if !following && viewer==0 && !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE) {
         Some(cache::QueryKey::new(&json!({"status":"published","author":f.author_id,
             "search":&search,"category":&category,"tags":&tags,"bbox":[w,south,e,n],
             "polygon":&f.polygon_wkt,"radius":[lon,lat,distance],"offset":offset,"limit":limit})))
@@ -192,12 +200,28 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Que
       AND ($8::float8 IS NULL OR ($8<=$10 AND ST_Intersects(p.location,ST_MakeEnvelope($8,$9,$10,$11,4326))) OR ($8>$10 AND (ST_Intersects(p.location,ST_MakeEnvelope($8,$9,180,$11,4326)) OR ST_Intersects(p.location,ST_MakeEnvelope(-180,$9,$10,$11,4326)))))
       AND ($12::text IS NULL OR ST_Intersects(p.location,ST_GeomFromText($12,4326)))
       AND ($13::float8 IS NULL OR ST_DWithin(p.location::geography,ST_SetSRID(ST_MakePoint($13,$14),4326)::geography,$15))";
-    let count_sql=format!("SELECT count(*){FILTER}");
+    // Append only a static SQL clause for the authenticated following variant.
+    // The existing follows primary key (follower_id,following_id) supports this
+    // semi-join; the viewer is already $1. No extra binds or public-cache keys.
+    // Explicit publication and self exclusion are defense in depth.
+    const FOLLOWING_ONLY:&str=" AND p.status='published' AND p.author_id<>$1
+      AND EXISTS (SELECT 1 FROM instamaps_v3.follows rel WHERE rel.follower_id=$1 AND rel.following_id=p.author_id)";
+    let count_sql=if following{
+        format!("SELECT count(*){FILTER}{FOLLOWING_ONLY}")
+    }else{
+        format!("SELECT count(*){FILTER}")
+    };
     // Actual PostGIS benchmark using 60k synthetic posts: at OFFSET 10,000,
     // hydrating only the returned IDs cut the page p50 from 347ms to 6.2ms.
     // Keep the original query for shallower offsets: no measurable win there.
     let list_sql=if offset>=10_000{
-        format!("WITH page_ids AS MATERIALIZED (SELECT p.id,p.created_at{FILTER} ORDER BY p.created_at DESC,p.id DESC LIMIT $16 OFFSET $17) SELECT instamaps_v3.post_json(id,$1) FROM page_ids ORDER BY created_at DESC,id DESC")
+        if following{
+            format!("WITH page_ids AS MATERIALIZED (SELECT p.id,p.created_at{FILTER}{FOLLOWING_ONLY} ORDER BY p.created_at DESC,p.id DESC LIMIT $16 OFFSET $17) SELECT instamaps_v3.post_json(id,$1) FROM page_ids ORDER BY created_at DESC,id DESC")
+        }else{
+            format!("WITH page_ids AS MATERIALIZED (SELECT p.id,p.created_at{FILTER} ORDER BY p.created_at DESC,p.id DESC LIMIT $16 OFFSET $17) SELECT instamaps_v3.post_json(id,$1) FROM page_ids ORDER BY created_at DESC,id DESC")
+        }
+    }else if following{
+        format!("SELECT instamaps_v3.post_json(p.id,$1){FILTER}{FOLLOWING_ONLY} ORDER BY p.created_at DESC,p.id DESC LIMIT $16 OFFSET $17")
     }else{
         format!("SELECT instamaps_v3.post_json(p.id,$1){FILTER} ORDER BY p.created_at DESC,p.id DESC LIMIT $16 OFFSET $17")
     };
@@ -390,6 +414,19 @@ mod tests{
             assert!(Point{kind:"Point".into(),coordinates}.validate().is_err());
         }
         assert!(Point{kind:"LineString".into(),coordinates:[0.,0.]}.validate().is_err());
+    }
+    #[test] fn following_filter_is_opt_in_and_composable(){
+        let default:Filters=serde_urlencoded::from_str("").unwrap();
+        assert!(!default.following);
+        let false_scope:Filters=serde_urlencoded::from_str("following=false&limit=5").unwrap();
+        assert!(!false_scope.following && false_scope.limit==Some(5));
+        let personal:Filters=serde_urlencoded::from_str("following=true&title=forest&author_id=12&offset=2&limit=1&bbox=7,43,8,44&tags=nature").unwrap();
+        assert!(personal.following);
+        assert_eq!(personal.author_id,Some(12));
+        assert_eq!(personal.offset,Some(2));
+        assert_eq!(personal.bbox.as_deref(),Some("7,43,8,44"));
+        assert_eq!(personal.tags.as_deref(),Some("nature"));
+        assert!(serde_urlencoded::from_str::<Filters>("following=invalid").is_err());
     }
     #[test] fn tags_and_null_patch(){
         assert_eq!(clean_tags(vec!["#Forest".into(),"forest".into()]).unwrap(), vec!["Forest"]);

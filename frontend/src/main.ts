@@ -27,6 +27,7 @@ const router=createRouter({
     {path:'/search',name:'search',component:()=>import('./views/SearchView.vue'),meta:{title:'Поиск'}},
     {path:'/map',name:'map',component:()=>import('./views/MapView.vue'),meta:{title:'Карта'}},
     {path:'/messages',name:'messages',component:()=>import('./views/MessagesView.vue'),meta:{title:'Сообщения',private:true}},
+    {path:'/notifications',name:'notifications',component:()=>import('./views/NotificationsView.vue'),meta:{title:'Уведомления',private:true}},
     {path:'/auth',name:'auth',component:()=>import('./views/AuthView.vue'),meta:{title:'Вход'}},
     {path:'/profile/:id?',name:'profile',component:()=>import('./views/ProfileView.vue'),meta:{title:'Профиль'}},
     {path:'/post/:id',name:'post',component:()=>import('./views/PostView.vue'),meta:{title:'Публикация'}},

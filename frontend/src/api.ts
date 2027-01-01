@@ -14,7 +14,7 @@ export type PostInput = {
   title:string;description:string;status:Post['status'];location:Location|null;place_name:string;
   category:string;tags:string[];image_ids:string[]
 }
-export type PostQuery = { title?:string; bbox?:string; author_id?:number; offset?:number; limit?:number; status?:Post['status'] }
+export type PostQuery = { title?:string; bbox?:string; author_id?:number; offset?:number; limit?:number; status?:Post['status']; following?:boolean }
 export type PostPage = {posts:Post[];total_count:number;total_pages:number}
 const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/,'')
 const session = reactive<{token:string;user:User|null;ready:boolean}>({token:sessionStorage.getItem('instamaps.session')||'',user:null,ready:false})

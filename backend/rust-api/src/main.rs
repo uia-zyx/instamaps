@@ -2,6 +2,7 @@ mod auth;
 mod cache;
 mod media;
 mod messages;
+mod notifications;
 mod social;
 mod metrics;
 mod posts;
@@ -105,6 +106,8 @@ fn routes(s: AppState) -> Router {
         .route("/api/v1/users/{id}/followers", get(social::followers))
         .route("/api/v1/users/{id}/following", get(social::following))
         .route("/api/v1/users/me/bookmarks", get(social::bookmarks))
+        .route("/api/v1/notifications",get(notifications::list))
+        .route("/api/v1/notifications/read",post(notifications::mark_read).layer(DefaultBodyLimit::max(1024)))
         .route("/api/v1/conversations", get(messages::list_conversations).post(messages::create_conversation))
         .route("/api/v1/conversations/{id}/messages", get(messages::list_messages).post(messages::send_message))
         .route("/api/v1/conversations/{id}/messages/search", post(messages::search_messages).layer(DefaultBodyLimit::max(4096)))

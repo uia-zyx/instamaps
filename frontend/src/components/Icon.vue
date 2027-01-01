@@ -25,6 +25,7 @@ const paths:Record<string,string>={
   globe:'M12 22A10 10 0 1 0 12 2a10 10 0 0 0 0 20zM2 12h20M12 2c5 5 5 15 0 20-5-5-5-15 0-20z',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   link:'M10 13l4-4m-6 6-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
+  bell:'M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10M10 21h4',
   alert:'M12 3 2 21h20L12 3zM12 9v5m0 3h.01',
   camera:'M3 7h4l2-3h6l2 3h4v13H3zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   sliders:'M3 7h18M3 17h18M8 4v6m8 4v6',

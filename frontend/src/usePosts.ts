@@ -18,7 +18,8 @@ export function usePosts(pageSize=18,resetOnQuery=false){
   }catch(e){if(serial===requestNumber&&!(e instanceof DOMException&&e.name==='AbortError')){error.value=errorText(e);if(!append){posts.value=[];total.value=0;hasMore.value=false}}}
   finally{if(serial===requestNumber)loading.value=false}
  }
+ function clear(){controller?.abort();requestNumber++;offset=0;lastQuery={};posts.value=[];total.value=0;hasMore.value=false;loading.value=false;error.value=''}
  function update(post:Post){posts.value=posts.value.map(p=>p.id===post.id?post:p)}
  onBeforeUnmount(()=>controller?.abort())
- return {posts,loading,error,total,hasMore,load,update,more:()=>load(lastQuery,true),retry:()=>load(lastQuery)}
+ return {posts,loading,error,total,hasMore,load,clear,update,more:()=>load(lastQuery,true),retry:()=>load(lastQuery)}
 }

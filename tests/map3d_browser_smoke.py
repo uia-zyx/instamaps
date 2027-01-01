@@ -269,6 +269,24 @@ def unavailable_terrain(browser):
     print('PASS unavailable DEM falls back to native globe; successful basemap retained')
 
 
+def seed_real_globe_fixture():
+    # CI-only synthetic geographic test points, created through the actual API
+    # after regular UI smoke. Reuse an existing authorized synthetic image.
+    if SYNTHETIC:return
+    import time
+    from integration_smoke import request
+    time.sleep(3)
+    token=request('/api/v1/auth/login','POST',{'email':fixture['email'],'password':fixture['password']})['access_token']
+    source=request(f"/api/v1/posts/{int(fixture['post_id'])}",token=token)
+    image_id=source['images'][0]['id']
+    for title,longitude,latitude in locations:
+        request('/api/v1/posts','POST',{'title':title,'description':'Синтетическая географическая тестовая отметка',
+          'status':'published','image_ids':[image_id],
+          'location':{'type':'Point','coordinates':[longitude,latitude]}},
+          token=token,expected=(200,201))
+
+seed_real_globe_fixture()
+
 with sync_playwright() as p:
     kwargs={'headless':True,'args':['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']}
     if os.environ.get('CHROMIUM'):

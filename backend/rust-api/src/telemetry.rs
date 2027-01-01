@@ -8,21 +8,19 @@ use axum::{
     response::Response,
 };
 use opentelemetry::{
-    trace::{SpanContext, SpanId, Status, TraceContextExt, TraceFlags, TraceId, TraceState, TracerProvider as _},
-    Context,
+    trace::{Span as _, SpanContext, SpanId, SpanKind, Status, TraceContextExt, TraceFlags, TraceId, TraceState, Tracer as _, TracerProvider as _},
+    Context, KeyValue,
 };
 use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::{
-    trace::{BatchConfigBuilder, BatchSpanProcessor, Sampler, SdkTracerProvider},
+    trace::{BatchConfigBuilder, BatchSpanProcessor, Sampler, SdkTracer, SdkTracerProvider},
     Resource,
 };
-use std::time::{Duration, Instant};
-use tracing::{Instrument as _, Span};
-use tracing_opentelemetry::OpenTelemetrySpanExt;
-use tracing_subscriber::{filter::filter_fn, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer};
+use std::{sync::OnceLock,time::{Duration, Instant}};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer};
 use uuid::Uuid;
 
-const TARGET: &str = "instamaps.telemetry";
+static REQUEST_TRACER: OnceLock<SdkTracer> = OnceLock::new();
 const TRACEPARENT: &str = "traceparent";
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
@@ -53,12 +51,14 @@ fn format_traceparent(sc:&SpanContext)->Option<String>{
     Some(format!("00-{}-{}-{}",sc.trace_id(),sc.span_id(),if sc.is_sampled(){"01"}else{"00"}))
 }
 
-/// Capture the active request's context, including unsampled valid spans.
-/// Tracing disabled or no active telemetry span → NULL; no synthetic IDs.
+// Request-local canonical context survives nested libraries' spans and async polls.
+// A disabled/missing SDK never synthesizes or forwards the upstream parent's ID as a child.
+tokio::task_local! {
+    static REQUEST_TRACEPARENT: Option<String>;
+}
+
 pub(crate) fn current_traceparent()->Option<String>{
-    let cx=Span::current().context();
-    let span=cx.span();
-    format_traceparent(span.span_context())
+    REQUEST_TRACEPARENT.try_with(Clone::clone).ok().flatten()
 }
 
 fn enabled()->bool{
@@ -122,8 +122,8 @@ fn make_provider()->Option<SdkTracerProvider>{
         .build())
 }
 
-/// Preserve existing structured JSON logs. Only the explicit normalized request
-/// span target is sent into OpenTelemetry. No arbitrary library spans or error events.
+/// Preserve existing structured JSON logs. Only explicitly built SDK request spans
+/// are sent into OpenTelemetry. No arbitrary library spans or error events.
 pub(crate) fn init()->std::result::Result<Option<SdkTracerProvider>,Box<dyn std::error::Error>>{
     let desired=enabled();
     let provider=if desired{
@@ -132,20 +132,12 @@ pub(crate) fn init()->std::result::Result<Option<SdkTracerProvider>,Box<dyn std:
     let logs=tracing_subscriber::fmt::layer().json().with_filter(
         EnvFilter::try_from_default_env().unwrap_or_else(|_|"info".into())
     );
-    let registry=tracing_subscriber::registry().with(logs);
+    tracing_subscriber::registry().with(logs).try_init()?;
     if let Some(ref provider)=provider{
-        let tracer=provider.tracer("instamaps-api");
-        let layer=tracing_opentelemetry::layer().with_tracer(tracer)
-            .with_location(false).with_threads(false).with_target(false).with_level(false)
-            .with_tracked_inactivity(false).with_error_events_to_status(false)
-            .with_error_events_to_exceptions(false).with_error_records_to_exceptions(false)
-            .with_filter(filter_fn(|metadata|metadata.target()==TARGET && metadata.is_span()));
-        registry.with(layer).try_init()?;
-        // Useful for explicit future spans; request propagation remains strictly manual.
-        opentelemetry::global::set_tracer_provider(provider.clone());
-    }else{
-        registry.try_init()?;
-        if desired{tracing::warn!("OTLP tracing initialization failed; continuing without trace export");}
+        let _=REQUEST_TRACER.set(provider.tracer("instamaps-api"));
+        tracing::info!("OTLP request tracing enabled");
+    }else if desired{
+        tracing::warn!("OTLP tracing initialization failed; continuing without trace export");
     }
     Ok(provider)
 }
@@ -185,47 +177,48 @@ fn set_request_id(response:&mut Response,id:&str){
 pub(crate) async fn observe(req:Request,next:Next)->Response{
     let route=req.extensions().get::<MatchedPath>().map(|r|r.as_str().to_owned()).unwrap_or_else(||"unmatched".into());
     let request_id=request_id(req.headers());
-    // Avoid noisy health/readiness and Prometheus scrape traces.
     if matches!(route.as_str(),"/health"|"/health/live"|"/health/ready"|"/metrics"){
         let mut response=next.run(req).await;set_request_id(&mut response,&request_id);return response;
     }
     let method=method_name(req.method());
-    let parent=parent_context(req.headers());
+    let parent=parent_context(req.headers()).unwrap_or_else(Context::new);
     let started=Instant::now();
-    let span=tracing::info_span!(target:"instamaps.telemetry",parent:None,"http.request",
-        otel.name=%format!("{method} {route}"),
-        otel.kind="server",
-        http.request.method=method,
-        http.route=%route
-    );
-    // Set parent before first entry or querying the span context. Never read or
-    // attach baggage or tracestate headers.
-    if let Some(parent)=parent{let _=span.set_parent(parent);}
-    async move{
-        let mut response=next.run(req).await;
-        let status=response.status();
-        let current=Span::current();
-        current.set_attribute("http.response.status_code",i64::from(status.as_u16()));
-        if status.is_server_error(){
-            current.set_attribute("error.type","http_5xx");
-            current.set_status(Status::error("http_5xx"));
+    // Explicit SDK span, with canonical upstream context and only allowlisted metadata.
+    // Do not infer request identity through tracing::Span::current() inside a handler.
+    let mut span=REQUEST_TRACER.get().map(|tracer|
+        tracer.span_builder(format!("{method} {route}"))
+            .with_kind(SpanKind::Server)
+            .with_attributes([KeyValue::new("http.request.method",method),KeyValue::new("http.route",route.clone())])
+            .start_with_context(tracer,&parent));
+    let canonical=span.as_ref().and_then(|s|format_traceparent(s.span_context()));
+    let upstream=parent.span();
+    let upstream_context=upstream.span_context();
+    if upstream_context.is_valid() && enabled(){
+        let same_trace=span.as_ref().is_some_and(|s|s.span_context().trace_id()==upstream_context.trace_id());
+        let sampling_matches=span.as_ref().is_some_and(|s|s.span_context().is_sampled()==upstream_context.is_sampled());
+        if canonical.is_none()||!same_trace||!sampling_matches{
+            tracing::warn!(target:"instamaps.request",span_valid=canonical.is_some(),same_trace,sampling_matches,"Trace context propagation mismatch");
         }
-        let trace_id={
-            let cx=current.context();
-            let span=cx.span();
-            let sc=span.span_context();
-            sc.is_valid().then(||sc.trace_id().to_string())
-        };
-        let duration_ms=started.elapsed().as_secs_f64()*1000.0;
-        // Only logs have per-request correlation IDs, never trace attributes or metric labels.
+    }
+    let mut response=REQUEST_TRACEPARENT.scope(canonical,next.run(req)).await;
+    let status=response.status();
+    let trace_id=span.as_ref().filter(|s|s.span_context().is_valid()).map(|s|s.span_context().trace_id().to_string());
+    if let Some(s)=span.as_mut(){
+        s.set_attribute(KeyValue::new("http.response.status_code",i64::from(status.as_u16())));
         if status.is_server_error(){
-            tracing::warn!(target:"instamaps.request",%method,%route,status=status.as_u16(),%request_id,trace_id=?trace_id,duration_ms,"HTTP request failed");
-        }else{
-            tracing::debug!(target:"instamaps.request",%method,%route,status=status.as_u16(),%request_id,trace_id=?trace_id,duration_ms,"HTTP request completed");
+            s.set_attribute(KeyValue::new("error.type","http_5xx"));
+            s.set_status(Status::error("http_5xx"));
         }
-        set_request_id(&mut response,&request_id);
-        response
-    }.instrument(span).await
+        s.end();
+    }
+    let duration_ms=started.elapsed().as_secs_f64()*1000.0;
+    if status.is_server_error(){
+        tracing::warn!(target:"instamaps.request",%method,%route,status=status.as_u16(),%request_id,trace_id=?trace_id,duration_ms,"HTTP request failed");
+    }else{
+        tracing::debug!(target:"instamaps.request",%method,%route,status=status.as_u16(),%request_id,trace_id=?trace_id,duration_ms,"HTTP request completed");
+    }
+    set_request_id(&mut response,&request_id);
+    response
 }
 
 #[cfg(test)]
@@ -259,30 +252,33 @@ mod tests{
         h.append(TRACEPARENT,GOOD.parse().unwrap());
         assert!(parent_context(&h).is_none());
     }
-    #[test]fn active_span_propagates_child_context_with_parent_sampling(){
-        // Real SDK + bridge, with no exporter, so this is deterministic and network-free.
-        // Log filtering must not accidentally disable trace context.
+    #[tokio::test]async fn sdk_request_span_propagates_child_context_across_await(){
+        use tracing::Instrument as _;
         let provider=SdkTracerProvider::builder()
             .with_sampler(Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(0.0))))
             .build();
-        let logs=tracing_subscriber::fmt::layer().with_filter(EnvFilter::new("off"));
-        let otel=tracing_opentelemetry::layer().with_tracer(provider.tracer("test-bridge"))
-            .with_filter(filter_fn(|metadata|metadata.target()==TARGET && metadata.is_span()));
-        let subscriber=tracing_subscriber::registry().with(logs).with(otel);
-        tracing::subscriber::with_default(subscriber,||{
-            for flags in ["01","00"]{
-                let parent=parse_traceparent(&format!("{}{flags}",&GOOD[..53])).unwrap();
-                let span=tracing::info_span!(target:"instamaps.telemetry",parent:None,"http.request",
-                    otel.name="POST /api/v1/posts",otel.kind="server");
-                span.set_parent(Context::new().with_remote_span_context(parent.clone())).unwrap();
-                span.in_scope(||{
-                    let current=parse_traceparent(&current_traceparent().unwrap()).unwrap();
-                    assert_eq!(current.trace_id(),parent.trace_id());
-                    assert_ne!(current.span_id(),parent.span_id());
-                    assert_eq!(current.is_sampled(),parent.is_sampled());
-                });
-            }
-        });
+        let tracer=provider.tracer("test-sdk");
+        for flags in ["01","00"]{
+            let parent=parse_traceparent(&format!("{}{flags}",&GOOD[..53])).unwrap();
+            let cx=Context::new().with_remote_span_context(parent.clone());
+            let mut span=tracer.span_builder("POST /api/v1/posts").with_kind(SpanKind::Server)
+                .with_attributes([KeyValue::new("http.request.method","POST"),KeyValue::new("http.route","/api/v1/posts")])
+                .start_with_context(&tracer,&cx);
+            let canonical=format_traceparent(span.span_context()).unwrap();
+            let child=parse_traceparent(&canonical).unwrap();
+            assert_eq!(child.trace_id(),parent.trace_id());
+            assert_ne!(child.span_id(),parent.span_id());
+            assert_eq!(child.is_sampled(),parent.is_sampled());
+            REQUEST_TRACEPARENT.scope(Some(canonical.clone()),async {
+                tokio::task::yield_now().await;
+                let unrelated=tracing::info_span!("unrelated_dependency");
+                async {assert_eq!(current_traceparent().as_deref(),Some(canonical.as_str()));}
+                    .instrument(unrelated).await;
+            }).await;
+            span.end();
+            assert_eq!(current_traceparent(),None);
+        }
+        REQUEST_TRACEPARENT.scope(None,async {assert_eq!(current_traceparent(),None);}).await;
     }
     #[test]fn request_ids_are_bounded(){
         let mut h=HeaderMap::new();

@@ -79,8 +79,9 @@ def main():
         enabled=subprocess.run(['docker','compose','exec','-T',service,'printenv','OTEL_TRACES_ENABLED'],capture_output=True,text=True,check=True,timeout=10).stdout.strip()
         assert enabled=='1',f'Tracing is not enabled in {service}'
     condition=f"topic='post.created' AND payload->>'post_id'='{post_id}'"
-    boundary=sql(f"SELECT coalesce(bool_and(substring(traceparent from 4 for 32)='{trace_id}' AND right(traceparent,2)='01'),false) FROM public.instamaps_outbox WHERE {condition}")
-    assert boundary=='t','Expected sampled HTTP context absent from durable outbox'
+    boundary=sql(f"SELECT count(*)||'|'||count(traceparent)||'|'||count(*) FILTER(WHERE substring(traceparent from 4 for 32)='{trace_id}')||'|'||count(*) FILTER(WHERE right(traceparent,2)='01') FROM public.instamaps_outbox WHERE {condition}")
+    print('Outbox diagnostic counts (rows/context/matching ID/sampled):',boundary)
+    assert boundary=='1|1|1|1','Expected sampled HTTP context absent from durable outbox' 
     print('PASS: HTTP trace context stored in transactional outbox')
     end=time.monotonic()+120;observed=set()
     while time.monotonic()<end:
