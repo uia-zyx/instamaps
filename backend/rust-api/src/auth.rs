@@ -40,7 +40,7 @@ fn token(s: &AppState, id: i64) -> Result<String> {
     encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(s.jwt_secret.as_slice())).map_err(|_| ApiError::internal())
 }
 
-fn decode_id(secret: &[u8], raw: &str) -> Result<i64> {
+fn decode_session(secret: &[u8], raw: &str) -> Result<(i64,i64)> {
     let mut validation = Validation::new(Algorithm::HS256);
     validation.set_issuer(&["instamaps"]);
     validation.set_audience(&["instamaps-ui"]);
@@ -50,7 +50,27 @@ fn decode_id(secret: &[u8], raw: &str) -> Result<i64> {
         .map_err(|_| ApiError::unauthorized())?.claims;
     let id = claims.sub.parse::<i64>().map_err(|_| ApiError::unauthorized())?;
     if id<=0 { return Err(ApiError::unauthorized()); }
+    Ok((id,claims.exp))
+}
+
+fn decode_id(secret:&[u8],raw:&str)->Result<i64>{
+    let (id, exp)=decode_session(secret,raw)?;
+    if exp<=chrono::Utc::now().timestamp(){return Err(ApiError::unauthorized());}
     Ok(id)
+}
+
+/// Verify the JWT with the REST issuer/audience/secret and return its expiry.
+/// WS clients authenticate with a first frame; never put the token in a URI.
+pub(crate) async fn authenticate_token(s: &AppState, raw: &str) -> Result<(i64,i64)> {
+    if raw.is_empty() || raw.len()>4096 || raw.contains(char::is_whitespace) {
+        return Err(ApiError::unauthorized());
+    }
+    let (id, exp)=decode_session(s.jwt_secret.as_slice(),raw)?;
+    if exp<=chrono::Utc::now().timestamp(){return Err(ApiError::unauthorized());}
+    let active=sqlx::query_scalar::<_,bool>("SELECT is_active FROM instamaps_v3.users WHERE id=$1")
+        .bind(id).fetch_optional(&s.db).await?;
+    if active!=Some(true){return Err(ApiError::unauthorized());}
+    Ok((id,exp))
 }
 
 pub(crate) async fn viewer(s: &AppState, headers: &HeaderMap) -> Result<Option<i64>> {

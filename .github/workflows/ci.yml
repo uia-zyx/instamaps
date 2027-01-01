@@ -20,9 +20,14 @@ jobs:
       - name: Build and launch actual services
         run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
       - name: Worker domain tests
-        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline
+        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline test_kafka_config
       - name: Backend, database, authorization, media, Kafka and Celery integration
         run: python3 tests/integration_smoke.py
+      - name: Real private messaging, social API and cache
+        run: |
+          python3 tests/social_smoke.py
+          python3 tests/engagement_smoke.py
+          python3 tests/cache_smoke.py
       - name: Bounded concurrent HTTP smoke
         run: python3 tests/load_smoke.py
       - name: Prometheus health
@@ -34,13 +39,13 @@ jobs:
                   with urllib.request.urlopen('http://127.0.0.1:9090/api/v1/targets', timeout=5) as r:
                       targets=json.load(r)['data']['activeTargets']
                   jobs={t['labels']['job'] for t in targets if t['health']=='up'}
-                  required={'api','publisher','dispatcher','worker','postgres','redis','kafka','prometheus'}
+                  required={'api','publisher','dispatcher','worker','postgres','redis','cache-redis','kafka','prometheus'}
                   def metric(expr):
                       url='http://127.0.0.1:9090/api/v1/query?'+urllib.parse.urlencode({'query':expr})
                       with urllib.request.urlopen(url,timeout=5) as r:
                           items=json.load(r)['data']['result']
                       return bool(items) and float(items[0]['value'][1]) > 0
-                  if required <= jobs and all(t['health']=='up' for t in targets) and all(metric(m) for m in ['pg_up','redis_up','kafka_brokers','instamaps_event_database_up','sum(instamaps_http_requests_total)','sum(instamaps_event_jobs{status="succeeded"})']):
+                  if required <= jobs and all(t['health']=='up' for t in targets) and all(metric(m) for m in ['pg_up','redis_up','kafka_brokers','instamaps_event_database_up','sum(instamaps_http_requests_total)','sum(instamaps_event_jobs{status="succeeded"})','instamaps_ws_listener_connected','instamaps_cache_configured','sum(instamaps_cache_requests_total{result="hit"})']):
                       print('Prometheus scrape targets and actual sampled metrics healthy:', sorted(jobs)); break
               except Exception: pass
               time.sleep(2)
@@ -59,8 +64,9 @@ jobs:
                   with urllib.request.urlopen(request, timeout=5) as response:
                       result = json.load(response)['dashboard']
                   assert result['uid'] == 'instamaps-overview'
-                  assert len(result['panels']) == 20
-                  print('Provisioned Grafana dashboard:', result['title'], '20 panels')
+                  expected=json.loads(Path('infra/grafana/dashboards/overview.json').read_text())
+                  assert len(result['panels']) == len(expected['panels']) and len(result['panels']) >= 20
+                  print('Provisioned Grafana dashboard:', result['title'], len(result['panels']), 'panels')
                   break
               except Exception:
                   time.sleep(2)
@@ -73,6 +79,8 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Real desktop and mobile UI
         run: python3 tests/browser_smoke.py
+      - name: Real two-user messenger browser
+        run: python3 tests/messenger_browser_smoke.py
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -86,3 +94,15 @@ jobs:
       - name: Cleanup CI-only resources
         if: always()
         run: docker compose --profile monitoring down -v --remove-orphans
+  helm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.18.6
+      - name: Helm lint, rendering and invalid configuration guards
+        run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 deploy/helm/check_render.py

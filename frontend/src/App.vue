@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
+import {computed,onBeforeUnmount,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {auth,logout} from './api'
 import Icon from './components/Icon.vue'
 import Avatar from './components/Avatar.vue'
+import {startMessaging,unreadMessages} from './messenger'
 const route=useRoute(),router=useRouter()
-const dark=ref(localStorage.getItem('instamaps.theme')==='dark'||(!localStorage.getItem('instamaps.theme')&&matchMedia('(prefers-color-scheme: dark)').matches))
+const dark=ref(localStorage.getItem('instamaps.theme')!=='light')
+const stopMessaging=startMessaging()
+onBeforeUnmount(stopMessaging)
+const unreadLabel=computed(()=>unreadMessages.value>99?'99+':String(unreadMessages.value))
 watch(dark,value=>{document.documentElement.dataset.theme=value?'dark':'light';localStorage.setItem('instamaps.theme',value?'dark':'light')},{immediate:true})
 const nav=[
  {name:'feed',label:'Лента',icon:'home'},
  {name:'search',label:'Поиск',icon:'search'},
  {name:'map',label:'Карта',icon:'map'},
+ {name:'messages',label:'Сообщения',icon:'comment'},
  {name:'profile',label:'Профиль',icon:'user'},
 ]
 const search=ref('')
@@ -26,7 +31,7 @@ function signOut(){logout();router.push({name:'feed'})}
    <RouterLink class="brand" to="/feed"><img src="/icon.svg" width="42" height="42" alt=""><span>Insta<span class="brand-accent">Maps</span><small>Места. Люди. Истории.</small></span></RouterLink>
    <div class="nav-group">
     <span class="overline nav-label">Обзор</span>
-    <RouterLink v-for="item in nav" :key="item.name" :to="{name:item.name}" class="nav-item" :class="{active:route.name===item.name}" :aria-current="route.name===item.name?'page':undefined"><Icon :name="item.icon"/>{{item.label}}</RouterLink>
+    <RouterLink v-for="item in nav" :key="item.name" :to="{name:item.name}" class="nav-item" :class="{active:route.name===item.name}" :aria-current="route.name===item.name?'page':undefined"><Icon :name="item.icon"/>{{item.label}}<span v-if="item.name==='messages'&&unreadMessages>0" class="nav-unread" :aria-label="'Непрочитанных '+unreadMessages">{{unreadLabel}}</span></RouterLink>
    </div>
    <RouterLink :to="{name:'publish'}" class="button primary publish-nav"><Icon name="plus"/>Новая публикация</RouterLink>
    <div class="side-spacer"></div>
@@ -45,10 +50,17 @@ function signOut(){logout();router.push({name:'feed'})}
    </header>
    <main class="main-content" id="content" tabindex="-1"><RouterView/></main>
   </div>
-  <nav class="mobile-nav" aria-label="Навигация">
-   <RouterLink v-for="item in nav.slice(0,3)" :key="item.name" :to="{name:item.name}" :class="{active:route.name===item.name}"><Icon :name="item.icon"/><small>{{item.label}}</small></RouterLink>
+  <nav class="mobile-nav with-messages" aria-label="Навигация">
+   <RouterLink v-for="item in nav.slice(0,4)" :key="item.name" :to="{name:item.name}" :class="{active:route.name===item.name}"><Icon :name="item.icon"/><small>{{item.label}}</small><span v-if="item.name==='messages'&&unreadMessages>0" class="nav-unread" :aria-label="'Непрочитанных '+unreadMessages">{{unreadLabel}}</span></RouterLink>
    <RouterLink :to="{name:'publish'}" :class="{active:route.name==='publish'}"><Icon name="plus"/><small>Добавить</small></RouterLink>
    <RouterLink :to="{name:'profile'}" :class="{active:route.name==='profile'}"><Icon name="user"/><small>Профиль</small></RouterLink>
   </nav>
  </div>
 </template>
+
+<style>
+.nav-item,.mobile-nav>a{position:relative}
+.nav-unread{background:#d85fa8;color:#fff;border-radius:20px;min-width:19px;height:19px;display:inline-grid;place-items:center;padding:0 5px;line-height:1;font-size:10px;font-weight:750;margin-left:auto;flex:none}
+@media(max-width:930px){.sidebar .nav-unread{position:absolute;top:3px;right:2px}}
+@media(max-width:680px){.mobile-nav.with-messages{grid-template-columns:repeat(6,minmax(0,1fr))}.mobile-nav.with-messages a small{font-size:9px}.mobile-nav .nav-unread{position:absolute;top:0;right:4px;min-width:17px;height:17px;font-size:9px;padding:0 4px}}
+</style>

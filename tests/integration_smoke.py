@@ -81,6 +81,8 @@ def upload(token, data, mime='image/png', expected=(200, 201)):
 
 
 def register(suffix):
+    # Keep test account creation within the real gateway's 20/minute auth limit.
+    time.sleep(3)
     name = f'ci_{RUN}_{suffix}'
     email = f'{name}@example.test'
     result = request('/api/v1/auth/register', 'POST', {'username': name, 'email': email, 'password': PASSWORD}, expected=(200, 201))

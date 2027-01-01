@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Real CI gateway/Redis/PostGIS cache smoke; creates only isolated synthetic records.
+
+Run against disposable Compose test volumes with the backend cache enabled.
+Temporarily stops and restarts the dedicated cache container only (never broker Redis).
+"""
+import json
+import re
+import subprocess
+import time
+import urllib.parse
+from integration_smoke import RUN, register, request, upload, png, sql
+
+
+def compose(*args):
+    return subprocess.run(['docker', 'compose', *args], check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+
+
+def redis(*args):
+    return compose('exec', '-T', 'cache', 'redis-cli', '--raw', *args)
+
+
+def counts():
+    output = compose('exec', '-T', 'backend', 'curl', '-fsS', 'http://127.0.0.1:8000/metrics')
+    result = {label: int(value) for label, value in re.findall(r'^instamaps_cache_requests_total\{result="(\w+)"\} (\d+)$', output, re.M)}
+    assert set(result) == {'hit', 'miss', 'error', 'bypass'}, result
+    assert re.search(r'^instamaps_cache_configured 1$', output, re.M), 'cache must be configured for this test'
+    return result
+
+
+def generation():
+    return sql('SELECT revision FROM instamaps_v3.public_cache_revision WHERE singleton=true')
+
+
+def row(path, pid, **kw):
+    result = request(path, **kw)
+    matches = [p for p in result['posts'] if int(p['id']) == pid]
+    assert len(matches) == 1, (pid, result['total_count'])
+    return matches[0]
+
+
+def verify():
+    owner, me, _ = register('cacheowner')
+    viewer, _, _ = register('cacheviewer')
+    media = upload(owner, png(16, 16))['id']
+    marker = f'Cache synthetic {RUN}'
+    payload = {'title':marker, 'description':'Synthetic public cache smoke', 'status':'published', 'image_ids':[media]}
+    post = request('/api/v1/posts', 'POST', payload, token=owner, expected=(200,201))
+    pid = int(post['id'])
+    path = '/api/v1/posts?' + urllib.parse.urlencode({'title':marker,'limit':20})
+    alias = '/api/v1/posts?' + urllib.parse.urlencode({'q':marker,'offset':0,'limit':20,'status':'published'})
+    before = counts()
+    first = row(path, pid)
+    assert first['status'] == 'published' and first['liked_by_me'] is False
+    assert 'email' not in first['author']
+    assert row(alias, pid) == first, 'normalized aliases/defaults must share the same result'
+    after = counts()
+    assert after['miss'] > before['miss'] and after['hit'] > before['hit'], (before,after)
+    revision = generation()
+    keys = redis('--scan','--pattern',f'instamaps:public-feed:v1:{revision}:*').splitlines()
+    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v1:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
+    for key in keys:
+        assert marker not in key and 0 < int(redis('TTL',key)) <= 60
+    # Verify a rolled-back SQL mutation does not change the transactionally committed revision.
+    sql(f"BEGIN; UPDATE instamaps_v3.posts SET status='draft' WHERE id={pid}; ROLLBACK;")
+    assert generation() == revision
+    assert row(path,pid)['status'] == 'published'
+
+    request(f'/api/v1/posts/{pid}/like','POST',token=viewer,expected=(200,201,204))
+    assert generation() != revision
+    public = row(path,pid)
+    assert public['likes_count'] == 1 and public['liked_by_me'] is False
+    bypass = counts()['bypass']
+    personal = row(path,pid,token=viewer)
+    assert personal['liked_by_me'] is True and counts()['bypass'] > bypass
+    assert row(path,pid)['liked_by_me'] is False
+    request(f'/api/v1/posts/{pid}/comments','POST',{'text':'Cache comment'},token=viewer,expected=(200,201))
+    assert any(c['text']=='Cache comment' for c in row(path,pid)['comments'])
+    newname = me['username']+'_new'
+    request('/api/v1/users/me','PATCH',{'username':newname},token=owner)
+    assert row(path,pid)['author']['username']==newname
+
+    # Warm a public response then simulate an outage with a committed visibility change.
+    # Save the old response so a Redis restart that restores stale cache data can be tested explicitly.
+    stale_revision = generation()
+    row(path,pid)
+    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v1:{stale_revision}:*').splitlines()
+    stale = [(k, redis('GET',k)) for k in stale_keys]
+    assert stale and any(pid in [int(p['id']) for p in json.loads(v)['posts']] for _,v in stale)
+    compose('stop','-t','5','cache')
+    try:
+        request(f'/api/v1/posts/{pid}','PATCH',{'status':'draft'},token=owner)
+        assert generation()!=stale_revision
+        assert not request(path)['posts'], 'DB fallback must respect newly committed draft status'
+        assert row(f'/api/v1/posts?status=draft&author_id={int(me["id"])}',pid,token=owner)['status']=='draft'
+        assert not request(path)['posts']
+        request('/health/ready')
+    finally:
+        compose('start','cache')
+    deadline=time.monotonic()+15
+    while True:
+        try:
+            if redis('PING')=='PONG': break
+        except subprocess.CalledProcessError: pass
+        if time.monotonic()>=deadline: raise AssertionError('dedicated cache did not restart')
+        time.sleep(.25)
+    # Inject back only the test-created stale Redis entries under their old revisions.
+    # They must not be reachable by future anonymous requests, even if physically present.
+    for key,value in stale:
+        if value: assert redis('SETEX',key,'60',value)=='OK'
+    hits = counts()['hit']
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        assert not request(path)['posts'], 'old revision must never reveal a now-private post'
+        if counts()['hit']>hits: break
+        time.sleep(.25)
+    else: raise AssertionError('cache did not recover and serve new revision after restart')
+    # Republish after warming an empty result; then delete and confirm invalidation both ways.
+    request(f'/api/v1/posts/{pid}','PATCH',{'status':'published'},token=owner)
+    assert row(path,pid)['status']=='published'
+    request(f'/api/v1/posts/{pid}','DELETE',token=owner,expected=(200,204))
+    assert not request(path)['posts']
+    print('PASS: Redis miss/hit, canonical filters, private bypass, revision rollback, mutation invalidation, outage fallback, stale replay safety, reconnect and delete')
+
+
+if __name__ == '__main__':
+    verify()

@@ -1,0 +1,62 @@
+groups:
+  - name: availability
+    rules:
+      - alert: InstaMapsScrapeUnavailable
+        expr: up == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Metrics target {{ $labels.job }} unavailable'}
+      - alert: InstaMapsDatabaseUnavailable
+        expr: pg_up == 0 or instamaps_event_database_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Database/exporter query failed'}
+      - alert: InstaMapsRedisUnavailable
+        expr: redis_up == 0 or instamaps_celery_queue_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Redis unreachable'}
+      - alert: InstaMapsApiHighErrorRate
+        expr: sum(rate(instamaps_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(instamaps_http_requests_total[5m])),0.001) > 0.05
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'More than 5% of API responses are server errors'}
+  - name: pipeline
+    rules:
+      - alert: InstaMapsOutboxDelayed
+        expr: instamaps_outbox_oldest_seconds{job="publisher"} > 120
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Unpublished outbox event older than two minutes'}
+      - alert: InstaMapsPipelineLoopStalled
+        expr: time() - instamaps_last_loop_timestamp_seconds{job=~"publisher|dispatcher"} > 60
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Event processing loop stopped progressing'}
+      - alert: InstaMapsJobFailed
+        expr: instamaps_event_jobs{job="publisher",status="failed"} > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'One or more durable jobs require investigation'}
+      - alert: InstaMapsQuarantinedEvent
+        expr: instamaps_event_dead_letters > 0 or instamaps_outbox_quarantined > 0 or instamaps_outbox_replay_exhausted > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'An invalid event or exhausted outbox replay requires investigation'}
+      - alert: InstaMapsKafkaLag
+        expr: sum(kafka_consumergroup_lag{consumergroup="instamaps-celery-v1",topic="instamaps.events.v1"}) > 100
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'Kafka event consumer lag exceeds 100'}
+  - name: cache-and-messaging
+    rules:
+      - alert: InstaMapsCacheDegraded
+        expr: sum(rate(instamaps_cache_requests_total{result="error"}[5m])) / clamp_min(sum(rate(instamaps_cache_requests_total{result=~"hit|miss|error"}[5m])),0.001) > 0.1 and max(instamaps_cache_configured) == 1
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'Cache errors above 10%; API may be using its SQL fallback'}
+      - alert: InstaMapsMessagingListenerDisconnected
+        expr: instamaps_ws_listener_connected == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Realtime messaging listener disconnected from PostgreSQL'}

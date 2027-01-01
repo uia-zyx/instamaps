@@ -48,3 +48,15 @@ groups:
         for: 3m
         labels: {severity: warning}
         annotations: {summary: 'Kafka event consumer lag exceeds 100'}
+  - name: cache-and-messaging
+    rules:
+      - alert: InstaMapsCacheDegraded
+        expr: sum(rate(instamaps_cache_requests_total{result="error"}[5m])) / clamp_min(sum(rate(instamaps_cache_requests_total{result=~"hit|miss|error"}[5m])),0.001) > 0.1 and max(instamaps_cache_configured) == 1
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'Cache errors above 10%; API may be using its SQL fallback'}
+      - alert: InstaMapsMessagingListenerDisconnected
+        expr: instamaps_ws_listener_connected == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Realtime messaging listener disconnected from PostgreSQL'}

@@ -1,0 +1,48 @@
+groups:
+  - name: instamaps-__NAMESPACE__-__RELEASE__
+    rules:
+      - alert: InstaMapsScrapeUnavailable
+        expr: up{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'InstaMaps metrics target {{ $labels.job }} unavailable'}
+      - alert: InstaMapsApiHighErrorRate
+        expr: sum(rate(instamaps_http_requests_total{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__",status=~"5.."}[5m])) / clamp_min(sum(rate(instamaps_http_requests_total{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"}[5m])),0.001) > 0.05
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'More than 5% of InstaMaps API responses are server errors'}
+      - alert: InstaMapsEventDatabaseUnavailable
+        expr: instamaps_event_database_up{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Event database query failed'}
+      - alert: InstaMapsOutboxDelayed
+        expr: instamaps_outbox_oldest_seconds{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} > 120
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Unpublished outbox event older than two minutes'}
+      - alert: InstaMapsPipelineLoopStalled
+        expr: time()-instamaps_last_loop_timestamp_seconds{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__",job=~"publisher|dispatcher"} > 60
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Event processing loop stopped progressing'}
+      - alert: InstaMapsJobFailed
+        expr: instamaps_event_jobs{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__",status="failed"} > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'Durable job requires investigation'}
+      - alert: InstaMapsQuarantinedEvent
+        expr: instamaps_event_dead_letters{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} > 0 or instamaps_outbox_quarantined{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} > 0 or instamaps_outbox_replay_exhausted{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'Invalid event or exhausted outbox replay requires investigation'}
+      - alert: InstaMapsCacheDegraded
+        expr: sum(rate(instamaps_cache_requests_total{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__",result="error"}[5m])) / clamp_min(sum(rate(instamaps_cache_requests_total{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__",result=~"hit|miss|error"}[5m])),0.001) > 0.1 and max(instamaps_cache_configured{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"}) == 1
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'Application cache error rate exceeds 10%; SQL fallback may be active'}
+      - alert: InstaMapsMessagingListenerDisconnected
+        expr: instamaps_ws_listener_connected{instamaps_namespace="__NAMESPACE__",instamaps_release="__RELEASE__"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Realtime messaging listener disconnected from PostgreSQL'}

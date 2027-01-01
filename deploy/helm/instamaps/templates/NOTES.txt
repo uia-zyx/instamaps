@@ -1,0 +1,9 @@
+InstaMaps workloads were submitted to namespace {{ .Release.Namespace }}.
+{{- if .Values.ingress.enabled }}
+Application URL: {{ ternary "https" "http" .Values.ingress.tls.enabled }}://{{ .Values.ingress.host }}
+{{- else }}
+Local access: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "instamaps.fullname" . }}-frontend 8080:{{ .Values.service.port }}
+Then open http://127.0.0.1:8080.
+{{- end }}
+Make sure Secret {{ .Values.existingSecretName }} exists; PostgreSQL, Redis broker/cache, and Kafka are configured separately{{ if .Values.development.enabled }} (single-node development deployments enabled){{ end }}.
+Media claim: {{ include "instamaps.mediaClaim" . }} ({{ .Values.media.accessMode }}).

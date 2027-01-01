@@ -12,7 +12,7 @@ docker compose up -d --build --wait --wait-timeout 240
 docker compose --profile monitoring up -d --wait --wait-timeout 240
 ```
 
-Open `http://127.0.0.1:8080`. Grafana login is `admin`, password is `GRAFANA_ADMIN_PASSWORD` in the generated local `.env`. The dashboard **InstaMaps · Platform overview** is provisioned automatically. The 20 charts scrape real values; missing values before traffic/consumer assignment are not fabricated. Prometheus evaluates local alert rules for availability, API 5xx, outbox age, queued/replayed jobs, durable failures, dead letters and Kafka lag. Rules appear in the Prometheus alerts page; no external alert-delivery integration or full host/container profiler is included.
+Open `http://127.0.0.1:8080`. Grafana login is `admin`, password is `GRAFANA_ADMIN_PASSWORD` in the generated local `.env`. The dashboard **InstaMaps · Platform overview** is provisioned automatically. The 29 charts scrape real values; missing values before traffic/consumer assignment are not fabricated. Prometheus evaluates local alert rules for availability, API 5xx, outbox age, queued/replayed jobs, durable failures, dead letters and Kafka lag, cache errors and messaging listener availability. Rules appear in the Prometheus alerts page; no external alert-delivery integration or full host/container profiler is included.
 
 ## Event delivery and failure modes
 
@@ -40,3 +40,11 @@ API health: `http://127.0.0.1:8080/health/live`, `/health/ready`; raw `/metrics`
 Stopping with `docker compose down` preserves data. Do not use `down -v` unless you explicitly intend to delete these v3 volumes.
 
 References for pinned configuration: [Apache Kafka 3.9 Docker](https://kafka.apache.org/39/getting-started/docker/), [Celery configuration](https://docs.celeryq.dev/en/stable/userguide/configuration.html), [PostGIS Docker](https://github.com/postgis/docker-postgis), [Prometheus PostgreSQL exporter](https://github.com/prometheus-community/postgres_exporter), [Kafka exporter](https://github.com/danielqsj/kafka_exporter), and [Redis exporter](https://github.com/oliver006/redis_exporter).
+
+## Application cache and realtime messages
+
+The `cache` Redis container is separate from the durable Celery `redis` broker. It has no persistent queue/volume, a bounded `CACHE_MAXMEMORY` (default 128mb), `allkeys-lru`, no AOF and no snapshots. API `CACHE_REDIS_URL` defaults to this local instance; set an explicit empty value in `.env` to disable the application cache. `CACHE_TTL_SECONDS` defaults to 30. A cache outage falls back to SQL; no broker task can be evicted by application caching. The `cache-exporter` scrapes this instance separately. Prometheus and Grafana expose active cache operation results, latency, hit fraction, storage outcomes and cache Redis memory/eviction rates, not fabricated zero values during outages.
+
+The same-origin Nginx route `/api/v1/messages/ws` forwards the WebSocket Upgrade and preserves Host/port. Use first-frame authentication; URL query tokens must not be used. The gateway logs structured JSON access metadata with request IDs, not request bodies, query strings, credentials or message contents. For an external TLS reverse proxy, set exact `INSTAMAPS_PUBLIC_ORIGIN` so the backend checks WebSocket Origin against the intended website. The dashboards report actual WebSocket connection, authenticated count, PostgreSQL listener, event, resync and rejection metrics. Prometheus/Grafana do not provide distributed tracing by themselves; no OpenTelemetry exporter is claimed.
+
+For Kubernetes deployment (external managed DB/broker/cache or optional local kind/minikube dependencies), see [the Helm chart](../deploy/helm/instamaps/README.md). Chart rendering and linting are offline; no public cluster or paid infrastructure is provisioned.

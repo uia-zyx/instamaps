@@ -1,0 +1,92 @@
+# InstaMaps Helm chart
+
+Deploy the web gateway, Rust API, Kafka publisher/dispatcher and Python Celery worker independently on Kubernetes 1.27+. The default chart **does not create PostgreSQL, Redis, Kafka, a public load balancer, credentials, or a monitoring stack**. It references infrastructure and a Secret you already provisioned. The optional local profile instead creates single-node dev dependencies and their own PVCs. No external service is created by `helm template`.
+
+## Local kind/minikube (single node, Linux/WSL shell)
+
+Build the repository's real images first; use locally loaded names, not an imaginary public registry. Run from the repository root:
+
+```sh
+docker build -t instamaps-api:local ./backend/rust-api
+docker build -t instamaps-worker:local ./worker
+docker build -t instamaps-web:local ./frontend
+# Choose one local cluster approach.
+kind create cluster --name instamaps
+kind load docker-image --name instamaps instamaps-api:local instamaps-worker:local instamaps-web:local
+# OR: minikube start --cpus=4 --memory=6144
+# minikube image load instamaps-api:local
+# minikube image load instamaps-worker:local
+# minikube image load instamaps-web:local
+```
+
+A single-node cluster needs a dynamic default storage provisioner (kind/minikube standard configuration). Prefer at least 4 CPUs and 6 GiB RAM. Create a namespace and a local-only Secret before Helm installation (do not replace an existing Secret or rotate an initialized database password without a migration):
+
+```sh
+kubectl create namespace instamaps
+umask 077
+secret_file=$(mktemp)
+trap 'rm -f "$secret_file"' EXIT
+pg_password=$(openssl rand -hex 24)
+cat > "$secret_file" <<SECRET
+POSTGRES_PASSWORD=$pg_password
+DATABASE_URL=postgresql://instamaps:$pg_password@instamaps-postgres:5432/instamaps
+JWT_SECRET=$(openssl rand -hex 48)
+CELERY_BROKER_URL=redis://instamaps-redis-broker:6379/0
+CACHE_REDIS_URL=redis://instamaps-redis-cache:6379/0
+SECRET
+kubectl -n instamaps create secret generic instamaps-env --from-env-file="$secret_file"
+rm -f "$secret_file"
+unset pg_password
+trap - EXIT
+
+helm upgrade --install instamaps deploy/helm/instamaps -n instamaps \
+  -f deploy/helm/instamaps/ci/values-local.yaml --wait --wait-for-jobs --timeout 15m
+kubectl -n instamaps get pods,svc,pvc,jobs
+kubectl -n instamaps port-forward svc/instamaps-frontend 8080:80
+```
+
+Open `http://127.0.0.1:8080`. PostgreSQL/PostGIS, the durable Redis Celery broker, a distinct bounded ephemeral Redis cache, and a single KRaft Kafka broker are private ClusterIP services. The dev topic job waits for Kafka and creates the configured topic idempotently. Database/Kafka/broker/media PVCs use `ReadWriteOnce` with a keep-on-uninstall annotation. Uninstalling the release intentionally retains them; remove retained claims only after explicit backup/data-loss decisions. This is not a database or broker HA cluster.
+
+Names use the Helm release name (truncated to 40 characters). If changing the example release `instamaps`, adjust all service names in the Secret accordingly. For a `kind` cluster with several nodes, use a matching `media.nodeSelector` pointing to one node or use a genuine RWX storage class with external dependencies. A single-node RWO volume cannot be treated as shared storage across nodes.
+
+## External infrastructure mode
+
+Create a private namespace with a pre-existing Secret containing the configured keys:
+
+| key | purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL with PostGIS and schema migration privileges; SQLx TLS mode can be configured in DSN |
+| `JWT_SECRET` | random secret, at least 32 bytes |
+| `CELERY_BROKER_URL` | durable Redis broker, separate from evictable cache (Celery Redis TLS settings depend on deployment) |
+| `CACHE_REDIS_URL` | optional disposable application Redis; disable with `backend.cacheEnabled=false` |
+| `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` | only when `external.kafkaSecurityProtocol=SASL_SSL` |
+
+Pre-create `external.kafkaTopic` on your Kafka cluster with partitions/replication/retention selected for your environment. Supported Kafka transports: `PLAINTEXT` for an explicitly trusted private network, `SSL` with server certificate/hostname verification, and `SASL_SSL` with PLAIN or SCRAM-SHA-256/512. For a private CA, mount an existing `external.kafkaCASecretName` containing `ca.crt`; no trust-all setting. AWS IAM/OAuth and client-certificate mTLS aren't implemented by this chart. Restrict PostgreSQL/Redis/Kafka at their actual network and IAM boundary. Existing Compose one-node endpoints and data aren't promoted into a real cluster automatically.
+
+Configure image repository/tag (or digest), optional `imagePullSecrets`, trusted proxy ranges, storage class/claim, release's Secret name, ingress/TLS cert and optional scaling. `ci/values-multinode.yaml` is a **render-test example with deliberately non-routable `.invalid` hosts**; replace them before a real install. Default frontend Service is `ClusterIP`; `NodePort`, `LoadBalancer` and Ingress are explicit opt-ins. The chart doesn't issue certificates or install an ingress controller. TLS requires an existing certificate Secret. Ingress sets the Rust application's exact public Origin (or override `backend.publicOrigin`), preserving authenticated same-origin WebSocket handshakes. Auth rate limits are per direct client IP; behind an ingress configure actual trusted proxy CIDRs or rate-limit at your ingress tier, never trust arbitrary `X-Forwarded-For`.
+
+## Storage, health, scaling
+
+- API writes to the shared media claim at `/data/media`. Worker mounts the same claim read-only. Default RWO mode permits **one backend and one worker only**, with worker required same-node affinity, Recreate updates and optional node selector. Multi-node use requires `media.accessMode=ReadWriteMany`, `media.singleNode=false`, an RWX volume provisioner or valid existing claim. Helm rejects RWO + multiple media replicas/HPA. Validate actual provisioner capabilities and permissions for UID/GID 10001, including NFS root-squash/fsGroup behavior.
+- SQLx default migration locking runs migrations before API bind. During initial rollouts, other API pods serialize migrations; workers retry via Kubernetes restarts until schema exists. Do not remove locking or silently recreate the database. The DB role needs appropriate extension/schema privileges; a production operator should separate migration and application permissions through a controlled migration job before rollout. Adjust `backend.dbPoolMax × (maximum API replicas)` for PostgreSQL connection limits.
+- Every application component has resource requests/limits, startup/liveness/readiness probes, nonroot containers, read-only root FS, seccomp and no mounted service-account token. API liveness does not depend on database; readiness does. Frontend health validates its own Nginx process so UI can show API outage instead of disappearing. Worker readiness checks Celery ping; publisher/dispatcher readiness tests actual loop freshness. Development database/broker images have needed writable paths.
+- Optional CPU HPA only on API/frontend (`autoscaling/v2`, requires metrics-server); backend HPA requires RWX. WebSocket connections remain on their selected pod, reconnect safely through PostgreSQL notification state. PDBs are only rendered when explicitly enabled and at least 2 replicas are configured. Single replicas and local deps are not HA. Queue workers have explicit replicas/concurrency; queue-depth autoscaling (KEDA etc.) is not installed or claimed. Actual CPU/memory settings need workload measurements; none are performance claims.
+- NetworkPolicy limits API ingress to frontend pods and the explicitly configured monitor namespace, worker metrics to monitoring, and local dependency ports to this release. Frontend is the intended entry point. Enforcement requires a NetworkPolicy-capable CNI; many local clusters don't enforce policy. Egress remains open to support external DNS/DB/brokers; add explicit infrastructure-specific egress rules, TLS, backups and private networking before public use.
+
+## Metrics and logs
+
+The optional `monitoring.serviceMonitor.enabled` creates four Prometheus Operator ServiceMonitors; configure your existing Operator selector/monitor namespace to pick them up. `monitoring.prometheusRule.enabled` adds release-scoped application alerts (requires ServiceMonitor). `monitoring.grafanaDashboard.enabled` creates a dashboard ConfigMap for a configured Grafana sidecar, with data source UID `instamaps-prometheus`; the chart does not install Grafana, Prometheus, CRDs or external exporters. The dashboard includes 29 real metric panels; DB/Redis/Kafka exporter panels show no data until those exporters are configured in the monitoring cluster. For default local full metrics use the Docker Compose monitoring profile, which provisions all four dependency exporters. Where several releases share Grafana/Prometheus, filter by the `instamaps_namespace`/`instamaps_release` labels emitted by ServiceMonitor before comparing their values.
+
+Nginx emits JSON access logs (request ID, method, URI path, status, duration), deliberately omitting query strings, Authorization headers, message bodies and tokens. It issues/replaces request IDs and forwards them to the backend. Rust uses structured JSON logging; infrastructure/worker errors remain local logs and Prometheus counters. WebSocket authentication is a first protocol frame, never a URL token. No OpenTelemetry/OTLP trace exporter is configured in this chart, and request IDs are **not** distributed tracing. Add a real instrumented SDK and collector before claiming end-to-end traces.
+
+## Reproducible template checks
+
+```sh
+helm lint deploy/helm/instamaps
+helm lint deploy/helm/instamaps -f deploy/helm/instamaps/ci/values-local.yaml
+helm lint deploy/helm/instamaps -f deploy/helm/instamaps/ci/values-multinode.yaml
+helm template instamaps deploy/helm/instamaps -n instamaps
+python deploy/helm/check_render.py --helm helm
+```
+
+The structural checker requires PyYAML (`python -m pip install PyYAML==6.0.2`). Template checks verify selectors, role-specific secret references, media volumes and scaling constraints. They do not prove a cluster rollout. For live cluster acceptance, use the local instructions and exercise API registration, feed/post/media, real Kafka/Celery events and authenticated WebSocket reconnect. A cloud cluster is not required for local validation.

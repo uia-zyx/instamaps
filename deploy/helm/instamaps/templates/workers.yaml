@@ -1,0 +1,129 @@
+{{- range $component := list "publisher" "dispatcher" "worker" }}
+{{- $root := $ -}}
+{{- $v := index $.Values $component -}}
+{{- $port := index (dict "publisher" 9100 "dispatcher" 9101 "worker" 9102) $component }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "instamaps.fullname" $root }}-{{ $component }}
+  labels:
+    {{- include "instamaps.commonLabels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  replicas: {{ $v.replicas }}
+  {{- if and (eq $component "worker") (eq $root.Values.media.accessMode "ReadWriteOnce") }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "instamaps.selector" (dict "root" $root "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "instamaps.selector" (dict "root" $root "component" $component) | nindent 8 }}
+      annotations:
+        {{- include "instamaps.scrapeAnnotations" (dict "root" $root "port" $port) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq $component "worker" }}
+      {{- with $root.Values.media.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq $root.Values.media.accessMode "ReadWriteOnce" }}
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "instamaps.selector" (dict "root" $root "component" "backend") | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ include "instamaps.image" $root.Values.images.worker | quote }}
+          imagePullPolicy: {{ $root.Values.images.worker.pullPolicy }}
+          {{- if eq $component "worker" }}
+          command: [celery, -A, 'jobs:app', worker, --loglevel=INFO, --pool=threads, '--concurrency={{ $v.concurrency }}', '--hostname=celery@%h']
+          {{- else }}
+          command: [python, -m, {{ $component }}]
+          {{- end }}
+          ports: [{name: metrics, containerPort: {{ $port }}, protocol: TCP}]
+          securityContext:
+            {{- include "instamaps.appSecurity" $root | nindent 12 }}
+          env:
+            {{- include "instamaps.workerEnv" (dict "root" $root "component" $component) | nindent 12 }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $component "worker" }}
+            - {name: media, mountPath: /data/media, readOnly: true}
+            {{- end }}
+            {{- if and (ne $component "worker") (not $root.Values.development.enabled) $root.Values.external.kafkaCASecretName }}
+            - {name: kafka-ca, mountPath: /etc/instamaps-kafka-ca, readOnly: true}
+            {{- end }}
+          startupProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          readinessProbe:
+            {{- if eq $component "worker" }}
+            exec:
+              command: [sh, -ec, 'celery -A jobs:app inspect ping --destination celery@$(hostname) --timeout=5 | grep -q pong']
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 3
+            {{- else }}
+            exec:
+              command: [python, -m, health, {{ $port | quote }}, '45']
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+        {{- if eq $component "worker" }}
+        - name: media
+          persistentVolumeClaim:
+            claimName: {{ include "instamaps.mediaClaim" $root }}
+        {{- end }}
+        {{- if and (ne $component "worker") (not $root.Values.development.enabled) $root.Values.external.kafkaCASecretName }}
+        - name: kafka-ca
+          secret:
+            secretName: {{ $root.Values.external.kafkaCASecretName | quote }}
+            items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "instamaps.fullname" $root }}-{{ $component }}
+  labels:
+    {{- include "instamaps.commonLabels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+  annotations:
+    {{- include "instamaps.scrapeAnnotations" (dict "root" $root "port" $port) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "instamaps.selector" (dict "root" $root "component" $component) | nindent 4 }}
+  ports: [{name: metrics, port: {{ $port }}, targetPort: metrics, protocol: TCP}]
+{{- end }}

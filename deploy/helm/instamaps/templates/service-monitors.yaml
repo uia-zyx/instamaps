@@ -1,0 +1,30 @@
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+{{- range $component := list "backend" "publisher" "dispatcher" "worker" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "instamaps.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "instamaps.commonLabels" $ | nindent 4 }}
+    {{- with $.Values.monitoring.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  jobLabel: app.kubernetes.io/component
+  selector:
+    matchLabels:
+      {{- include "instamaps.selector" (dict "root" $ "component" $component) | nindent 6 }}
+  endpoints:
+    - port: {{ ternary "http" "metrics" (eq $component "backend") }}
+      path: /metrics
+      interval: {{ $.Values.monitoring.serviceMonitor.interval }}
+      relabelings:
+        - action: replace
+          targetLabel: instamaps_release
+          replacement: {{ $.Release.Name | quote }}
+        - action: replace
+          targetLabel: instamaps_namespace
+          replacement: {{ $.Release.Namespace | quote }}
+{{- end }}
+{{- end }}

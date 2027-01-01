@@ -7,6 +7,7 @@ import time
 from confluent_kafka import Consumer, KafkaException
 from psycopg.types.json import Jsonb
 from db import connect, ensure_schema
+from kafka_config import kafka_config
 from domain import parse_event
 from jobs import process_event
 from metrics import EVENTS_DISPATCHED, JOBS_RECOVERED, DISPATCH_ERRORS, DEAD_LETTERS, LAST_LOOP, start_metrics
@@ -77,7 +78,7 @@ def main():
     ensure_schema(); start_metrics(9101, queue_metrics=True)
     next_recover = 0.0
     while RUNNING:
-        consumer=Consumer({'bootstrap.servers':os.environ['KAFKA_BOOTSTRAP_SERVERS'],'group.id':'instamaps-celery-v1',
+        consumer=Consumer({**kafka_config(),'group.id':'instamaps-celery-v1',
                            'enable.auto.commit':False,'enable.auto.offset.store':False,'auto.offset.reset':'earliest',
                            'max.poll.interval.ms':300000})
         consumer.subscribe([os.environ.get('KAFKA_TOPIC','instamaps.events.v1')])

@@ -1,0 +1,20 @@
+{{- if not .Values.media.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "instamaps.mediaClaim" . }}
+  labels:
+    {{- include "instamaps.commonLabels" . | nindent 4 }}
+  {{- if .Values.media.retainOnUninstall }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes: [{{ .Values.media.accessMode | quote }}]
+  {{- if .Values.media.storageClassName }}
+  storageClassName: {{ .Values.media.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.media.size | quote }}
+{{- end }}

@@ -30,7 +30,8 @@ function setToken(token:string) {
 export function logout(){ setToken(''); session.user=null; session.ready=true }
 export async function request<T>(path:string,init:RequestInit={}):Promise<T> {
   const headers=new Headers(init.headers)
-  if(session.token) headers.set('Authorization','Bearer '+session.token)
+  const requestToken=session.token
+  if(requestToken) headers.set('Authorization','Bearer '+requestToken)
   if(init.body && !(init.body instanceof FormData)) headers.set('Content-Type','application/json')
   let res:Response
   try { res=await fetch(base+path,{...init,headers,credentials:'same-origin'}) }
@@ -38,7 +39,7 @@ export async function request<T>(path:string,init:RequestInit={}):Promise<T> {
   if(!res.ok){
     let detail=''
     try {const body=await res.json(); if(typeof body.detail==='string') detail=body.detail;else if(typeof body.message==='string') detail=body.message; else if(typeof body.error==='string')detail=body.error } catch {}
-    if(res.status===401 && session.token && !path.includes('/auth/login')) logout()
+    if(res.status===401 && requestToken && session.token===requestToken && !path.includes('/auth/login')) logout()
     throw new ApiError(res.status,detail || ({400:'Проверьте введённые данные',401:'Войдите в аккаунт',403:'Недостаточно прав',404:'Объект не найден',409:'Такой объект уже существует',413:'Файл слишком большой',429:'Слишком много запросов'} as Record<number,string>)[res.status] || 'Ошибка сервера')
   }
   return (res.status===204?undefined:await res.json()) as T
@@ -78,6 +79,13 @@ export async function privateMedia(path:string,signal:AbortSignal){
   const res=await fetch(base+path,{headers:{Authorization:'Bearer '+session.token},signal})
   if(!res.ok || !res.headers.get('content-type')?.startsWith('image/'))return null
   return URL.createObjectURL(await res.blob())
+}
+export function apiWebSocketURL(path:string){
+  const url=new URL(base+path,window.location.href)
+  if(url.protocol==='http:')url.protocol='ws:'
+  else if(url.protocol==='https:')url.protocol='wss:'
+  else if(url.protocol!=='ws:'&&url.protocol!=='wss:')throw new Error('Недопустимый адрес WebSocket')
+  return url.toString()
 }
 export const isOwner=(post:Post)=>!!session.user&&String(post.author.id)===String(session.user.id)
 export const errorText=(e:unknown)=>e instanceof Error?e.message:'Произошла ошибка'

@@ -1,0 +1,26 @@
+{{- if .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "instamaps.fullname" . }}
+  labels:
+    {{- include "instamaps.commonLabels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- (.Files.Get "files/kubernetes-alerts.yml" | replace "__RELEASE__" .Release.Name | replace "__NAMESPACE__" .Release.Namespace | fromYaml) | toYaml | nindent 2 }}
+{{- end }}
+{{- if .Values.monitoring.grafanaDashboard.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "instamaps.fullname" . }}-grafana-dashboard
+  labels:
+    {{- include "instamaps.commonLabels" . | nindent 4 }}
+    {{ .Values.monitoring.grafanaDashboard.label }}: "1"
+data:
+  overview.json: |
+    {{- .Files.Get "files/overview.json" | nindent 4 }}
+{{- end }}

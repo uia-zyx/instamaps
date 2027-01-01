@@ -2,7 +2,7 @@
 import {onMounted,onBeforeUnmount,ref,watch,computed,nextTick} from 'vue'
 import maplibregl,{type Map,type Marker,type StyleSpecification} from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import type {Post} from '../api'
+import {mediaURL,type Post} from '../api'
 const props=defineProps<{posts?:Post[];point?:[number,number]|null;picker?:boolean;selected?:number|null}>()
 const emit=defineEmits<{select:[id:number];point:[coords:[number,number]];bounds:[bbox:string]}>()
 const el=ref<HTMLDivElement>(),offlineEl=ref<HTMLDivElement>(),error=ref(''),ready=ref(false),fallback=ref(false)
@@ -16,6 +16,7 @@ const style:StyleSpecification={
  layers:[{id:'background',type:'background',paint:{'background-color':'#e0e9df'}},{id:'osm',type:'raster',source:'osm',paint:{'raster-opacity':0.92}}],
 }
 const validPoint=(value:unknown):value is [number,number]=>Array.isArray(value)&&value.length===2&&Number.isFinite(value[0])&&Number.isFinite(value[1])&&Math.abs(value[0])<=180&&Math.abs(value[1])<=90
+function markerPhoto(post:Post){return mediaURL(post.images?.[0]?.thumb_url||post.images?.[0]?.preview_url)}
 const points=computed(()=>props.posts?.filter(p=>validPoint(p.location?.coordinates))||[])
 type Bounds=[number,number,number,number]
 const offlineBounds=ref<Bounds>([-180,-85,180,85])
@@ -59,12 +60,14 @@ function refreshMarkers(){
  if(!map||fallback.value)return
  markers.forEach(m=>m.remove());markers=[]
  for(const post of points.value){
-  const btn=document.createElement('button');btn.type='button';btn.className='map-pin'+(post.id===props.selected?' selected':'');btn.textContent='●';btn.setAttribute('aria-label',post.title);btn.title=post.title
+  const btn=document.createElement('button');btn.type='button';btn.className='map-pin'+(post.id===props.selected?' selected':'');btn.setAttribute('aria-label',post.title);btn.title=post.title
+  const dot=document.createElement('span');dot.className='map-pin-dot';dot.textContent='●';btn.append(dot)
+  const src=markerPhoto(post);if(src){const img=document.createElement('img');img.className='map-pin-photo';img.alt='';img.src=src;img.decoding='async';img.addEventListener('error',()=>img.remove(),{once:true});btn.append(img)}
   btn.addEventListener('click',e=>{e.stopPropagation();emit('select',post.id)})
   markers.push(new maplibregl.Marker({element:btn}).setLngLat(post.location!.coordinates).addTo(map))
  }
 }
-function refreshPoint(){if(!map||fallback.value)return;pointMarker?.remove();pointMarker=undefined;if(validPoint(props.point))pointMarker=new maplibregl.Marker({color:'#206049'}).setLngLat(props.point).addTo(map)}
+function refreshPoint(){if(!map||fallback.value)return;pointMarker?.remove();pointMarker=undefined;if(validPoint(props.point))pointMarker=new maplibregl.Marker({color:'#8a60ef'}).setLngLat(props.point).addTo(map)}
 function fit(){
  if(fallback.value){offlineFit();return}
  if(!map)return
@@ -112,7 +115,7 @@ defineExpose({fit})
    <div class="offline-grid"></div>
    <span class="offline-coord nw">{{coordLabel(offlineBounds[3],true)}} · {{coordLabel(offlineBounds[0],false)}}</span>
    <span class="offline-coord se">{{coordLabel(offlineBounds[1],true)}} · {{coordLabel(offlineBounds[2],false)}}</span>
-   <button v-for="post in points" :key="post.id" type="button" class="map-pin offline-pin" :class="{selected:post.id===selected}" :style="pos(post.location!.coordinates)" :title="post.title" :aria-label="post.title" @click.stop="emit('select',post.id)">●</button>
+   <button v-for="post in points" :key="post.id" type="button" class="map-pin offline-pin" :class="{selected:post.id===selected}" :style="pos(post.location!.coordinates)" :title="post.title" :aria-label="post.title" @click.stop="emit('select',post.id)"><span class="map-pin-dot">●</span><img v-if="markerPhoto(post)" class="map-pin-photo" :src="markerPhoto(post)" alt="" decoding="async" @error="($event.target as HTMLImageElement).style.display='none'"></button>
    <span v-if="point&&validPoint(point)" class="offline-point" :style="pos(point)">●</span>
    <div class="offline-controls"><button type="button" aria-label="Увеличить масштаб сетки" @click.stop="offlineZoom(.5)">+</button><button type="button" aria-label="Уменьшить масштаб сетки" @click.stop="offlineZoom(2)">−</button></div>
   </div>

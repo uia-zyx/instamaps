@@ -60,8 +60,10 @@ pub(crate) async fn render(State(s):State<AppState>)->Response{
     number(&mut out,"instamaps_db_pool_idle_connections","Idle SQL pool connections.","gauge",s.db.num_idle());
     number(&mut out,"instamaps_media_slots_available","Available bounded media processing slots.","gauge",s.media_slots.available_permits());
     number(&mut out,"instamaps_password_slots_available","Available bounded password hashing slots.","gauge",s.password_slots.available_permits());
+    s.cache.render_metrics(&mut out);
     let pending=tokio::time::timeout(Duration::from_secs(2),
       sqlx::query_scalar::<_,i64>("SELECT count(*) FROM public.instamaps_outbox WHERE published_at IS NULL").fetch_one(&s.db)).await;
     if let Ok(Ok(v))=pending{number(&mut out,"instamaps_outbox_pending","Events awaiting Kafka relay.","gauge",v);}
+    out.push_str(&s.messaging.prometheus());
     (StatusCode::OK,[(header::CONTENT_TYPE,"text/plain; version=0.0.4; charset=utf-8"),(header::CACHE_CONTROL,"no-store")],out).into_response()
 }

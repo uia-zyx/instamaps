@@ -1,0 +1,52 @@
+{{- range $component := list "backend" "frontend" }}
+{{- $v := index $.Values $component }}
+{{- if $v.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "instamaps.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "instamaps.commonLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "instamaps.fullname" $ }}-{{ $component }}
+  minReplicas: {{ $v.autoscaling.minReplicas }}
+  maxReplicas: {{ $v.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $v.autoscaling.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+{{- end }}
+{{- end }}
+{{- range $component := list "backend" "frontend" "worker" }}
+{{- $v := index $.Values $component }}
+{{- if $v.disruptionBudget.enabled }}
+{{- $min := int $v.replicas }}
+{{- if and (ne $component "worker") $v.autoscaling.enabled }}{{ $min = int $v.autoscaling.minReplicas }}{{ end }}
+{{- if lt $min 2 }}{{ fail (printf "%s disruption budget requires at least two replicas" $component) }}{{ end }}
+{{- if or (lt (int $v.disruptionBudget.maxUnavailable) 1) (ge (int $v.disruptionBudget.maxUnavailable) $min) }}{{ fail (printf "%s disruptionBudget.maxUnavailable must be between 1 and replicas-1" $component) }}{{ end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "instamaps.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "instamaps.commonLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  maxUnavailable: {{ $v.disruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "instamaps.selector" (dict "root" $ "component" $component) | nindent 6 }}
+{{- end }}
+{{- end }}

@@ -6,6 +6,7 @@ import signal
 import time
 from confluent_kafka import Producer
 from db import connect, ensure_schema
+from kafka_config import kafka_config
 from domain import parse_event
 from metrics import EVENTS_PUBLISHED, EVENTS_REPLAYED, OUTBOX_INVALID, PUBLISH_ERRORS, LAST_LOOP, start_metrics
 
@@ -72,7 +73,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s %(message)s')
     signal.signal(signal.SIGTERM,stop); signal.signal(signal.SIGINT,stop)
     ensure_schema(); start_metrics(9100, db_metrics=True)
-    producer = Producer({'bootstrap.servers':os.environ['KAFKA_BOOTSTRAP_SERVERS'],
+    producer = Producer({**kafka_config(),
                          'enable.idempotence':True,'acks':'all','delivery.timeout.ms':10000,
                          'request.timeout.ms':5000,'max.in.flight.requests.per.connection':1})
     next_replay = 0.0

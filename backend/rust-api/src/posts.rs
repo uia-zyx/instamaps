@@ -1,5 +1,5 @@
-use crate::{auth, enqueue, ApiError, AppState, Result};
-use axum::{extract::{Path, Query, State},http::{HeaderMap, StatusCode},Json};
+use crate::{auth, cache, enqueue, ApiError, AppState, Result};
+use axum::{extract::{Path, Query, State},http::{header, HeaderMap, StatusCode},Json};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Postgres, Row, Transaction};
@@ -148,7 +148,9 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Que
     let (offset,limit)=page(f.offset.or(f.skip_offset),f.limit)?;
     let search=f.title.or(f.q).map(|v|clean_text(&v,120,false)).transpose()?.filter(|v|!v.is_empty()).map(|v|literal_pattern(&v));
     let category=f.category.map(|v|clean_text(&v,100,false)).transpose()?.filter(|v|!v.is_empty());
-    let tags=match f.tags { Some(v) if !v.is_empty()=>clean_tags(v.split(',').map(str::to_owned).collect())?,_=>vec![] };
+    let mut tags=match f.tags { Some(v) if !v.is_empty()=>clean_tags(v.split(',').map(str::to_owned).collect())?,_=>vec![] };
+    // SQL array containment is order-independent; canonicalize order for the public key.
+    tags.sort_unstable();
     let bbox=f.bbox.as_deref().map(parse_bbox).transpose()?;
     let [w,south,e,n]=bbox.unwrap_or([-180.,-90.,180.,90.]).map(Some);
     let (w,south,e,n)=if bbox.is_some(){(w,south,e,n)}else{(None,None,None,None)};
@@ -163,6 +165,15 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Que
         },_=>return Err(ApiError::bad("Radius search requires longitude and latitude"))
     };
     let (lon,lat,distance)=radius.map(|(x,y,r)|(Some(x),Some(y),Some(r))).unwrap_or((None,None,None));
+    // Only public anonymous responses are eligible. Hash canonical *validated bind values*,
+    // not raw URLs. Keep exact case for DB collation consistency, normalize absent defaults,
+    // and include every filter and pagination field. Any auth/cookie bypasses the shared cache.
+    let query_key=if viewer==0 && !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE) {
+        Some(cache::QueryKey::new(&json!({"status":"published","author":f.author_id,
+            "search":&search,"category":&category,"tags":&tags,"bbox":[w,south,e,n],
+            "polygon":&f.polygon_wkt,"radius":[lon,lat,distance],"offset":offset,"limit":limit})))
+    }else{None};
+    let cache_lease=if let Some(ref key)=query_key {s.cache.admit(key).await} else {s.cache.bypass();None};
     // No interpolation of user input; same predicate for total and page.
     const FILTER:&str=" FROM instamaps_v3.posts p JOIN instamaps_v3.users u ON u.id=p.author_id AND u.is_active
       WHERE (p.status='published' OR ($2 AND p.author_id=$1))
@@ -178,6 +189,22 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Que
     let list_sql=format!("SELECT instamaps_v3.post_json(p.id,$1){FILTER} ORDER BY p.created_at DESC,p.id DESC LIMIT $16 OFFSET $17");
     let mut tx=s.db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
+    let mut store_key=None;
+    if let (Some(key),Some(_lease))=(&query_key,&cache_lease) {
+        // The revision and subsequent count/list must share exactly this DB snapshot.
+        // A visibility change creates a fresh revision in its transaction; old entries
+        // cannot become reachable after Redis restarts or transient outages.
+        let revision=sqlx::query_scalar::<_,Uuid>("SELECT revision FROM instamaps_v3.public_cache_revision WHERE singleton=true")
+            .fetch_optional(&mut *tx).await?;
+        if let Some(revision)=revision {
+            let key=key.redis_key(revision);
+            match s.cache.read(&key).await {
+                cache::Read::Hit(value)=>{tx.commit().await?;return Ok(Json(value))},
+                cache::Read::Miss=>{store_key=Some(key)},
+                cache::Read::Error=>{}, // continue with the same authoritative SQL snapshot
+            }
+        }else{s.cache.revision_missing();}
+    }
     let total=sqlx::query_scalar::<_,i64>(&count_sql).bind(viewer).bind(include_own).bind(&status)
       .bind(f.author_id).bind(&search).bind(&category).bind(&tags).bind(w).bind(south).bind(e).bind(n)
       .bind(&f.polygon_wkt).bind(lon).bind(lat).bind(distance).fetch_one(&mut *tx).await?;
@@ -185,7 +212,9 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap,Query(f):Que
       .bind(f.author_id).bind(&search).bind(&category).bind(&tags).bind(w).bind(south).bind(e).bind(n)
       .bind(&f.polygon_wkt).bind(lon).bind(lat).bind(distance).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(json!({"posts":found.into_iter().map(|r|r.0).collect::<Vec<_>>(),"total_count":total,"total_pages":(total+limit-1)/limit})))
+    let value=json!({"posts":found.into_iter().map(|r|r.0).collect::<Vec<_>>(),"total_count":total,"total_pages":(total+limit-1)/limit});
+    if let Some(ref key)=store_key {s.cache.store(key,&value).await;}
+    Ok(Json(value))
 }
 async fn view_post(s:&AppState,id:i64,viewer:i64)->Result<Value>{
     let res=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
@@ -302,7 +331,7 @@ pub(crate) async fn comment(State(s):State<AppState>,headers:HeaderMap,Path(id):
     let mut tx=s.db.begin().await?;
     lock_visible(&mut tx,id,user).await?;
     let res=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
-        "WITH c AS (INSERT INTO instamaps_v3.comments(post_id,user_id,text) VALUES($1,$2,$3) RETURNING *) SELECT jsonb_build_object('id',c.id::text,'userId',c.user_id::text,'user',u.username,'text',c.text,'createdAt',c.created_at) FROM c JOIN instamaps_v3.users u ON u.id=c.user_id")
+        "WITH c AS (INSERT INTO instamaps_v3.comments(post_id,user_id,text) VALUES($1,$2,$3) RETURNING *) SELECT jsonb_build_object('id',c.id::text,'userId',c.user_id::text,'user',u.username,'text',c.text,'createdAt',c.created_at,'editedAt',c.edited_at) FROM c JOIN instamaps_v3.users u ON u.id=c.user_id")
         .bind(id).bind(user).bind(text).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED,Json(res.0)))
@@ -313,7 +342,7 @@ pub(crate) async fn comments(State(s):State<AppState>,headers:HeaderMap,Path(id)
     let mut tx=s.db.begin().await?;
     lock_visible(&mut tx,id,v).await?;
     let res=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
-        "SELECT jsonb_build_object('id',c.id::text,'userId',c.user_id::text,'user',u.username,'text',c.text,'createdAt',c.created_at) FROM instamaps_v3.comments c JOIN instamaps_v3.users u ON u.id=c.user_id WHERE c.post_id=$1 ORDER BY c.created_at,c.id LIMIT $2 OFFSET $3")
+        "SELECT jsonb_build_object('id',c.id::text,'userId',c.user_id::text,'user',u.username,'text',c.text,'createdAt',c.created_at,'editedAt',c.edited_at) FROM instamaps_v3.comments c JOIN instamaps_v3.users u ON u.id=c.user_id WHERE c.post_id=$1 ORDER BY c.created_at,c.id LIMIT $2 OFFSET $3")
         .bind(id).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!(res.into_iter().map(|j|j.0).collect::<Vec<_>>())))

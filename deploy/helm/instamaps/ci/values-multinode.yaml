@@ -1,0 +1,28 @@
+external:
+  kafkaBootstrapServers: kafka.example.invalid:9094
+  kafkaSecurityProtocol: SASL_SSL
+  kafkaSaslMechanism: SCRAM-SHA-512
+  kafkaCASecretName: external-kafka-ca
+media:
+  singleNode: false
+  accessMode: ReadWriteMany
+  storageClassName: nfs-rwx
+backend:
+  replicas: 2
+  autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
+  disruptionBudget: {enabled: true, maxUnavailable: 1}
+frontend:
+  replicas: 2
+  autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
+  disruptionBudget: {enabled: true, maxUnavailable: 1}
+worker:
+  replicas: 2
+  disruptionBudget: {enabled: true, maxUnavailable: 1}
+ingress:
+  enabled: true
+  host: instamaps.example.invalid
+  tls: {enabled: true, secretName: instamaps-tls}
+monitoring:
+  serviceMonitor: {enabled: true, interval: 15s, additionalLabels: {release: monitoring}}
+  prometheusRule: {enabled: true, additionalLabels: {release: monitoring}}
+  grafanaDashboard: {enabled: true, label: grafana_dashboard}

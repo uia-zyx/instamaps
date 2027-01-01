@@ -1,0 +1,5 @@
+development:
+  enabled: true
+media:
+  singleNode: true
+  accessMode: ReadWriteOnce

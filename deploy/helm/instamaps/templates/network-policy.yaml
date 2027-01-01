@@ -1,0 +1,52 @@
+{{- if .Values.networkPolicy.enabled }}
+# The public-facing frontend Service is the only routable application entrypoint.
+# Backend accepts requests from frontend pods and the explicitly configured monitor namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "instamaps.fullname" . }}-backend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "instamaps.selector" (dict "root" . "component" "backend") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "instamaps.selector" (dict "root" . "component" "frontend") | nindent 14 }}
+        {{- if .Values.networkPolicy.monitoringNamespace }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace | quote }}
+        {{- end }}
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "instamaps.fullname" . }}-workers-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: instamaps
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [publisher, dispatcher, worker]
+  policyTypes: [Ingress]
+  {{- if .Values.networkPolicy.monitoringNamespace }}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace | quote }}
+      ports:
+        - {protocol: TCP, port: 9100}
+        - {protocol: TCP, port: 9101}
+        - {protocol: TCP, port: 9102}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}

@@ -55,6 +55,17 @@ services:
       retries: 10
     restart: unless-stopped
     networks: [private]
+  cache:
+    # Disposable application cache; never evict Celery's durable broker messages.
+    image: redis:7.4.4-alpine
+    command: [redis-server, --save, '', --appendonly, 'no', --maxmemory, '${CACHE_MAXMEMORY:-128mb}', --maxmemory-policy, allkeys-lru]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [private]
   kafka:
     image: apache/kafka:3.9.1
     environment:
@@ -99,6 +110,9 @@ services:
     environment:
       <<: *app-env
       JWT_SECRET: ${JWT_SECRET:?Run python infra/setup-env.py}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL-redis://cache:6379/0}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-30}
+      INSTAMAPS_PUBLIC_ORIGIN: ${INSTAMAPS_PUBLIC_ORIGIN:-}
       RUST_LOG: ${RUST_LOG:-info}
       PORT: 8000
     volumes: [media_v3_data:/data/media]
@@ -179,6 +193,16 @@ services:
       REDIS_EXPORTER_DISABLE_EXPORTING_KEY_VALUES: 'true'
     depends_on:
       redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [private]
+  cache-exporter:
+    image: oliver006/redis_exporter:v1.69.0
+    profiles: [monitoring]
+    environment:
+      REDIS_ADDR: redis://cache:6379
+    depends_on:
+      cache:
         condition: service_healthy
     restart: unless-stopped
     networks: [private]

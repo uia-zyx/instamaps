@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "instamaps.fullname" . }}-backend
+  labels:
+    {{- include "instamaps.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  {{- if not .Values.backend.autoscaling.enabled }}
+  replicas: {{ .Values.backend.replicas }}
+  {{- end }}
+  strategy:
+    {{- if eq .Values.media.accessMode "ReadWriteOnce" }}
+    type: Recreate
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "instamaps.selector" (dict "root" . "component" "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "instamaps.selector" (dict "root" . "component" "backend") | nindent 8 }}
+      annotations:
+        {{- include "instamaps.scrapeAnnotations" (dict "root" . "port" 8000) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 100
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.media.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: backend
+          image: {{ include "instamaps.image" .Values.images.backend | quote }}
+          imagePullPolicy: {{ .Values.images.backend.pullPolicy }}
+          ports: [{name: http, containerPort: 8000, protocol: TCP}]
+          securityContext:
+            {{- include "instamaps.appSecurity" . | nindent 12 }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecretName | quote }}
+                  key: {{ .Values.secretKeys.databaseUrl | quote }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecretName | quote }}
+                  key: {{ .Values.secretKeys.jwtSecret | quote }}
+            {{- if .Values.backend.cacheEnabled }}
+            - name: CACHE_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecretName | quote }}
+                  key: {{ .Values.secretKeys.cacheRedisUrl | quote }}
+                  optional: true
+            - name: CACHE_TTL_SECONDS
+              value: {{ .Values.backend.cacheTtlSeconds | quote }}
+            {{- end }}
+            {{- if or .Values.backend.publicOrigin .Values.ingress.enabled }}
+            - name: INSTAMAPS_PUBLIC_ORIGIN
+              value: {{ default (printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) .Values.ingress.host) .Values.backend.publicOrigin | quote }}
+            {{- end }}
+            - {name: LISTEN_ADDR, value: '0.0.0.0:8000'}
+            - {name: MEDIA_DIR, value: /data/media}
+            - {name: DB_POOL_MAX, value: {{ .Values.backend.dbPoolMax | quote }}}
+            - {name: RUST_LOG, value: {{ .Values.backend.logLevel | quote }}}
+          volumeMounts:
+            - {name: media, mountPath: /data/media}
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          startupProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: {{ include "instamaps.mediaClaim" . }}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "instamaps.fullname" . }}-backend
+  labels:
+    {{- include "instamaps.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  annotations:
+    {{- include "instamaps.scrapeAnnotations" (dict "root" . "port" 8000) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "instamaps.selector" (dict "root" . "component" "backend") | nindent 4 }}
+  ports: [{name: http, port: 8000, targetPort: http, protocol: TCP}]

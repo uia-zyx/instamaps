@@ -1,0 +1,22 @@
+{{- if not .Values.existingSecretName }}{{ fail "existingSecretName is required; create the credentials Secret separately" }}{{ end -}}
+{{- if not (has .Values.media.accessMode (list "ReadWriteOnce" "ReadWriteMany")) }}{{ fail "media accessMode must be ReadWriteOnce or ReadWriteMany (two workloads share the claim)" }}{{ end -}}
+{{- if eq .Values.media.accessMode "ReadWriteOnce" -}}
+  {{- if not .Values.media.singleNode }}{{ fail "ReadWriteOnce requires media.singleNode=true; use RWX for multiple nodes" }}{{ end -}}
+  {{- if or (gt (int .Values.backend.replicas) 1) (gt (int .Values.worker.replicas) 1) .Values.backend.autoscaling.enabled }}{{ fail "RWO media only supports one backend and one worker without backend HPA; use RWX" }}{{ end -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled (not .Values.ingress.host) }}{{ fail "ingress.host must be set" }}{{ end -}}
+{{- if and .Values.ingress.enabled .Values.ingress.tls.enabled (not .Values.ingress.tls.secretName) }}{{ fail "ingress TLS requires an existing certificate Secret" }}{{ end -}}
+{{- if not (has .Values.external.kafkaSecurityProtocol (list "PLAINTEXT" "SSL" "SASL_SSL")) }}{{ fail "Unsupported Kafka protocol; use PLAINTEXT, SSL or SASL_SSL" }}{{ end -}}
+{{- if and (eq .Values.external.kafkaSecurityProtocol "SASL_SSL") (not (has .Values.external.kafkaSaslMechanism (list "PLAIN" "SCRAM-SHA-256" "SCRAM-SHA-512"))) }}{{ fail "Unsupported Kafka SASL mechanism" }}{{ end -}}
+{{- if and .Values.development.enabled (ne .Values.external.kafkaSecurityProtocol "PLAINTEXT") }}{{ fail "Local developer Kafka is PLAINTEXT and unexposed; use external dependency mode for TLS" }}{{ end -}}
+{{- if and .Values.development.enabled (ne .Values.media.accessMode "ReadWriteOnce") }}{{ fail "Development dependencies are single-node; use external dependency mode for multi-node RWX" }}{{ end -}}
+{{- range $component := list "backend" "frontend" "worker" "publisher" "dispatcher" }}
+  {{- $v := index $.Values $component -}}
+  {{- if lt (int $v.replicas) 1 }}{{ fail (printf "%s.replicas must be positive" $component) }}{{ end -}}
+{{- end -}}
+{{- range $component := list "backend" "frontend" }}
+  {{- $v := index $.Values $component -}}
+  {{- if and $v.autoscaling.enabled (or (lt (int $v.autoscaling.minReplicas) 1) (lt (int $v.autoscaling.maxReplicas) (int $v.autoscaling.minReplicas))) }}{{ fail (printf "%s HPA replica bounds invalid" $component) }}{{ end -}}
+{{- end -}}
+{{- if and .Values.monitoring.prometheusRule.enabled (not .Values.monitoring.serviceMonitor.enabled) }}{{ fail "PrometheusRule requires ServiceMonitor for its scoped release labels" }}{{ end -}}
+{{- if not (has .Values.service.type (list "ClusterIP" "NodePort" "LoadBalancer")) }}{{ fail "frontend service type must be ClusterIP, NodePort, or LoadBalancer" }}{{ end -}}

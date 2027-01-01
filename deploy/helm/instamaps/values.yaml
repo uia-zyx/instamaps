@@ -1,0 +1,124 @@
+# No credentials are generated or committed. Create this Secret in the release namespace.
+existingSecretName: instamaps-env
+secretKeys:
+  databaseUrl: DATABASE_URL
+  jwtSecret: JWT_SECRET
+  celeryBrokerUrl: CELERY_BROKER_URL
+  cacheRedisUrl: CACHE_REDIS_URL
+  postgresPassword: POSTGRES_PASSWORD # local dependencies only
+  kafkaSaslUsername: KAFKA_SASL_USERNAME
+  kafkaSaslPassword: KAFKA_SASL_PASSWORD
+
+# Build and load local images for a dev cluster, or override with private registry references.
+imagePullSecrets: []
+images:
+  backend: {repository: instamaps-api, tag: local, pullPolicy: IfNotPresent}
+  frontend: {repository: instamaps-web, tag: local, pullPolicy: IfNotPresent}
+  worker: {repository: instamaps-worker, tag: local, pullPolicy: IfNotPresent}
+
+# PostgreSQL and Redis URLs live in the existing Secret. The Kafka endpoint can be configured here.
+# External topic `instamaps.events.v1` must be pre-created before deploying.
+external:
+  kafkaBootstrapServers: "kafka.example.internal:9092"
+  kafkaTopic: instamaps.events.v1
+  kafkaSecurityProtocol: PLAINTEXT # PLAINTEXT for private local network, SSL or SASL_SSL for authenticated external deployments
+  kafkaSaslMechanism: SCRAM-SHA-512
+  kafkaCASecretName: "" # optional Secret with `ca.crt` for custom TLS CAs
+
+backend:
+  replicas: 1
+  dbPoolMax: 12
+  logLevel: info
+  publicOrigin: "" # exact https://host for external proxy; automatically set from ingress.host when enabled
+  cacheEnabled: true
+  cacheTtlSeconds: 30
+  resources:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  autoscaling: {enabled: false, minReplicas: 2, maxReplicas: 5, targetCPUUtilizationPercentage: 70}
+  disruptionBudget: {enabled: false, maxUnavailable: 1}
+frontend:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  autoscaling: {enabled: false, minReplicas: 2, maxReplicas: 5, targetCPUUtilizationPercentage: 70}
+  disruptionBudget: {enabled: false, maxUnavailable: 1}
+  authRateLimit:
+    enabled: true
+    rate: 120r/m # behind an ingress this counts ingress IPs unless trusted CIDRs configured
+    burst: 20
+    # Keep empty by default. Only configure actual ingress proxy CIDRs; never trust arbitrary client headers.
+    trustedProxyCidrs: []
+worker:
+  replicas: 1
+  concurrency: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "2", memory: 768Mi}
+  disruptionBudget: {enabled: false, maxUnavailable: 1}
+publisher:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+dispatcher:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+
+# Two workloads share media (API writes, worker mounts read-only). RWO is valid only on one node.
+# A multi-node installation MUST use RWX (e.g. CSI NFS/EFS) or explicitly colocate workloads.
+media:
+  existingClaim: ""
+  storageClassName: "" # omitted uses cluster default
+  size: 10Gi
+  accessMode: ReadWriteOnce
+  singleNode: true
+  retainOnUninstall: true
+  nodeSelector: {} # set matching node labels for RWO on a multi-node development cluster
+
+service:
+  type: ClusterIP
+  port: 80
+  nodePort: null
+
+ingress:
+  enabled: false
+  className: nginx
+  host: instamaps.local
+  tls:
+    enabled: false
+    secretName: "" # pre-existing TLS Secret if enabled
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  # Ingress to metrics/API limited to frontend or this explicitly named monitoring namespace.
+  monitoringNamespace: monitoring
+  # No egress deny by default: external DB, Kafka, Redis and DNS may have variable private IPs.
+  # Define egress rules matching your infrastructure separately before public production deployment.
+monitoring:
+  scrapeAnnotations: true
+  serviceMonitor:
+    enabled: false # requires Prometheus Operator CRDs already installed
+    interval: 15s
+    additionalLabels: {}
+  prometheusRule:
+    enabled: false # requires Prometheus Operator CRDs
+    additionalLabels: {}
+  grafanaDashboard:
+    enabled: false # ConfigMap for a configured Grafana sidecar, not a Grafana install
+    label: grafana_dashboard
+
+# Optional single-node development dependencies. Not production HA or managed services.
+# Existing Secret URLs must point at these chart services if enabled. No generated credentials.
+development:
+  enabled: false
+  storageClassName: ""
+  retainOnUninstall: true
+  postgres: {image: "postgis/postgis:16-3.5", size: 10Gi}
+  redisBroker: {image: "redis:7.4.4-alpine", size: 2Gi}
+  redisCache: {image: "redis:7.4.4-alpine", maxMemory: 128mb}
+  kafka: {image: "apache/kafka:3.9.1", size: 3Gi}

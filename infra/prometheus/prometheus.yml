@@ -16,6 +16,8 @@ scrape_configs:
     static_configs: [{targets: ['postgres-exporter:9187']}]
   - job_name: redis
     static_configs: [{targets: ['redis-exporter:9121']}]
+  - job_name: cache-redis
+    static_configs: [{targets: ['cache-exporter:9121']}]
   - job_name: kafka
     static_configs: [{targets: ['kafka-exporter:9308']}]
   - job_name: prometheus
