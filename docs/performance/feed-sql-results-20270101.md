@@ -13,6 +13,21 @@ Measured in the [isolated PostGIS CI run 53127682318](https://github.com/uia-zyx
 
 **Decision:** leave PostgreSQL automatic plan selection unchanged. It actually used zero generic plans in the sampled mixed workload; forcing custom did not produce a material benefit. Do not interpret the deliberately poor forced generic stress result as a current production slowdown.
 
-The measured deep-offset page took about 566 ms within the database, versus count around 12 ms. Its plan ran 10,020 input rows through a nested loop below the limit, 277,953 shared buffer hits. The next controlled experiment moves JSON hydration after a materialized ID window, without changing filters, visibility, ordering, count or cursor. See `tests/benchmark_feed_page_slice.py`; no runtime change until the paired benchmark proves equivalence and material improvement.
+The measured deep-offset page took about 566 ms within the database, versus count around 12 ms. Its plan ran 10,020 input rows through a nested loop below the limit, 277,953 shared buffer hits. The next controlled experiment moves JSON hydration after a materialized ID window, without changing filters, visibility, ordering, count or cursor. See `tests/benchmark_feed_page_slice.py`.
 
 Numbers exclude API serialization, Redis and network; not a production capacity estimate.
+
+## Paired page hydration experiment
+
+[Actual CI run 53128772294](https://github.com/uia-zyx/instamaps/actions/runs/53128772294), commit `308d2e7a612e0a406936bff9d0dd130bf74d8d11`: 19 scenarios exactly equivalent across all plan modes; 5 warm paired samples per case.
+
+| Page scenario | Existing p50 | Slice IDs first p50 |
+|---|---:|---:|
+| Anonymous first page | 1.518 ms | 1.646 ms |
+| Authenticated first page | 1.431 ms | 1.463 ms |
+| Own profile | 1.504 ms | 1.475 ms |
+| Bbox | 2.126 ms | 2.095 ms |
+| Rare tag | 1.875 ms | 1.885 ms |
+| Deep offset 10,000 | **346.982 ms** | **6.221 ms** |
+
+At the tested deep offset this is **98.2% less database page time (~55.8×)**. Shallow pages show no material benefit, so activate the deferred hydration only for offsets ≥10,000. The original shallow SQL, filter parameters, cache keys, count and result semantics remain unchanged. Actual HTTP regression tests are included (empty deep page retains identical count and total pages). These are isolated database timings, not end-to-end production speed.

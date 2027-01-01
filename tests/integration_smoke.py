@@ -213,6 +213,10 @@ def main():
 
     query = urllib.parse.urlencode({'title': marker, 'bbox': '7,43,8,44', 'limit': 20})
     assert pid in [p['id'] for p in request('/api/v1/posts?' + query)['posts']]
+    shallow=request('/api/v1/posts?'+query)
+    deep=request('/api/v1/posts?'+query+'&offset=10000')
+    assert deep['posts']==[] and deep['total_count']==shallow['total_count'] and deep['total_pages']==shallow['total_pages']
+
     query = urllib.parse.urlencode({'title': marker, 'bbox': '1,1,2,2'})
     assert pid not in [p['id'] for p in request('/api/v1/posts?' + query)['posts']]
     request('/api/v1/posts?bbox=0,0,999,999', expected=(400, 422))

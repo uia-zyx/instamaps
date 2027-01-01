@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Two independent real browser sessions against actual Rust/WebSocket/PostGIS."""
-import json, os, time
+import json, os, time, re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -51,9 +51,33 @@ with sync_playwright() as p:
     expect(peer.get_by_text(text,exact=True).last).to_be_visible(timeout=20000)
     send(peer,'Real mobile reply')
     expect(owner.get_by_text('Real mobile reply',exact=True).last).to_be_visible(timeout=20000)
+    # Real durable reaction in one browser, read through participant WS/API in the other.
+    reply_row=owner.locator('.message-row[data-message-id]').filter(has_text='Real mobile reply').last
+    expect(reply_row).to_be_visible()
+    reply_row.hover()
+    reply_row.get_by_role('button',name=re.compile(r'^Реакция на сообщение ')).click()
+    expect(reply_row.get_by_role('group',name='Выберите реакцию')).to_be_visible()
+    snap(owner,'desktop-messenger-reactions')
+    reply_row.get_by_role('button',name='Нравится',exact=True).click()
+    expect(reply_row.get_by_role('button',name='Нравится · 1')).to_have_attribute('aria-pressed','true',timeout=15000)
+    peer_row=peer.locator('.message-row[data-message-id]').filter(has_text='Real mobile reply').last
+    expect(peer_row.get_by_role('button',name='Нравится · 1')).to_be_visible(timeout=20000)
+    # Private in-chat search and context navigation to a real stored message.
+    owner.get_by_role('button',name='Поиск в диалоге').click()
+    owner.get_by_role('textbox',name='Найти сообщение').fill(text)
+    result=owner.locator('.message-search-result').filter(has_text=text)
+    expect(result).to_be_visible(timeout=15000)
+    snap(owner,'desktop-messenger-search')
+    result.click()
+    expect(owner.get_by_text('Просмотр истории',exact=True)).to_be_visible(timeout=15000)
+    expect(owner.locator('.message-row.highlighted').filter(has_text=text)).to_be_visible()
+    expect(owner.get_by_role('textbox',name='Текст сообщения')).to_have_count(0)
+    owner.get_by_role('button',name='К последним сообщениям').click()
+    expect(owner.get_by_role('textbox',name='Текст сообщения')).to_be_visible(timeout=15000)
     # Reload both sessions: message history lives in PostgreSQL, not in browser data.
     owner.reload();open_chat(owner,F['peer_username'])
     expect(owner.get_by_text('Real mobile reply',exact=True).last).to_be_visible(timeout=15000)
+    expect(owner.locator('.message-row[data-message-id]').filter(has_text='Real mobile reply').last.get_by_role('button',name='Нравится · 1')).to_have_attribute('aria-pressed','true')
     snap(owner,'desktop-messenger');snap(peer,'mobile-messenger')
     assert not errors,errors
     a.close();b.close();browser.close()

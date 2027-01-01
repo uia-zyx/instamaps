@@ -12,15 +12,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{postgres::PgListener, PgPool, Postgres, Row, Transaction};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
     time::Duration,
 };
 use tokio::{
-    sync::{broadcast, OwnedSemaphorePermit, Semaphore},
+    sync::{broadcast, OwnedSemaphorePermit, Semaphore, SemaphorePermit},
     time::{Instant, MissedTickBehavior},
 };
 use uuid::Uuid;
@@ -194,6 +194,13 @@ pub(crate) struct ConversationPage { offset:Option<i64>,limit:Option<i64> }
 pub(crate) struct MessagePage { before:Option<i64>,after:Option<i64>,limit:Option<i64> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct MessageSearch { q:String,before:Option<i64>,limit:Option<i64> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MessageContext { message_id:i64,limit:Option<i64> }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SendMessage { body:String,client_id:Uuid,reply_to_id:Option<i64> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -302,6 +309,132 @@ pub(crate) async fn list_messages(State(s):State<AppState>,headers:HeaderMap,Pat
     if !forward {rows.reverse();}
     Ok(Json(json!({"messages":rows.into_iter().map(|v|v.0).collect::<Vec<_>>(),"has_more":more})))
 }
+// Keep substring scans bounded without adding a global text index or storing
+// search terms. One in-flight search per authenticated user, four per replica.
+struct SearchLimiter { slots:Semaphore, users:Mutex<HashSet<i64>> }
+impl SearchLimiter {
+    fn new(max:usize)->Self{Self{slots:Semaphore::new(max),users:Mutex::new(HashSet::new())}}
+    fn acquire(&self,user:i64)->Result<SearchGuard<'_>>{
+        let permit=self.slots.try_acquire().map_err(|_|ApiError::busy())?;
+        let mut users=self.users.lock().map_err(|_|ApiError::internal())?;
+        if !users.insert(user){return Err(ApiError::busy());}
+        Ok(SearchGuard{_permit:permit,users:&self.users,user})
+    }
+}
+struct SearchGuard<'a>{
+    _permit:SemaphorePermit<'a>,
+    users:&'a Mutex<HashSet<i64>>,
+    user:i64,
+}
+impl Drop for SearchGuard<'_>{
+    fn drop(&mut self){
+        if let Ok(mut users)=self.users.lock(){users.remove(&self.user);}
+    }
+}
+static MESSAGE_SEARCH_LIMITER:OnceLock<SearchLimiter>=OnceLock::new();
+
+fn search_pattern(q:&str)->Result<String>{
+    let q=q.trim();
+    if q.is_empty() || q.len()>480 || q.chars().count()>120 || q.chars().any(char::is_control){
+        return Err(ApiError::bad("Message search must contain 1–120 valid characters"));
+    }
+    Ok(literal_pattern(q))
+}
+
+/// Verify participant membership and fetch all read results in one snapshot.
+/// Do not lock the conversation row: search must not block sends/read receipts.
+/// Membership is immutable for a direct conversation; a concurrent deletion
+/// cannot widen visibility outside the authorized participant snapshot.
+async fn private_read_snapshot(s:&AppState,cid:i64,user:i64)->Result<Transaction<'static,Postgres>>{
+    id_required(cid)?;
+    let mut tx=s.db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
+    let allowed=sqlx::query_scalar::<_,bool>(
+        "SELECT EXISTS(SELECT 1 FROM instamaps_v3.conversations WHERE id=$1 AND $2 IN (user_low,user_high) AND EXISTS(SELECT 1 FROM instamaps_v3.users WHERE id=$2 AND is_active))")
+        .bind(cid).bind(user).fetch_one(&mut *tx).await?;
+    if !allowed{return Err(ApiError::missing());}
+    Ok(tx)
+}
+fn search_query_error(error:sqlx::Error)->ApiError{
+    // Do not surface DB text or bound parameters on timeouts. A large conversation
+    // can require scanning many messages; return bounded retryable feedback.
+    if matches!(&error,sqlx::Error::Database(d) if d.code().as_deref()==Some("57014")){
+        return ApiError::busy();
+    }
+    ApiError::from(error)
+}
+
+/// POST is intentional for a read-only operation: private query text must not
+/// appear in an HTTP request URI, gateway/error log, metric label or trace.
+pub(crate) async fn search_messages(State(s):State<AppState>,headers:HeaderMap,Path(cid):Path<i64>,Json(b):Json<MessageSearch>)->Result<Json<Value>>{
+    let user=auth::require_user(&s,&headers).await?;
+    let mut tx=private_read_snapshot(&s,cid,user).await?;
+    let pattern=search_pattern(&b.q)?;
+    let limit=b.limit.unwrap_or(30);
+    if !(1..=50).contains(&limit){return Err(ApiError::bad("Search limit must be 1–50"));}
+    if let Some(before)=b.before{id_required(before)?;}
+    let _guard=MESSAGE_SEARCH_LIMITER.get_or_init(||SearchLimiter::new(4)).acquire(user)?;
+    sqlx::query("SET LOCAL statement_timeout = '2s'").execute(&mut *tx).await?;
+    // Literal LIKE pattern is escaped before binding; no interpolation and
+    // no global text search. Existing (conversation_id,id) index bounds the scan
+    // to the authorized conversation. Deleted text is never searchable.
+    let mut rows=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
+        "SELECT instamaps_v3.message_json(m) FROM instamaps_v3.messages m
+         WHERE m.conversation_id=$1 AND m.deleted_at IS NULL
+           AND ($2::bigint IS NULL OR m.id<$2)
+           AND lower(m.body) LIKE lower($3) ESCAPE '!'
+         ORDER BY m.id DESC LIMIT $4")
+        .bind(cid).bind(b.before).bind(pattern).bind(limit+1)
+        .fetch_all(&mut *tx).await.map_err(search_query_error)?;
+    tx.commit().await?;
+    let has_more=rows.len() as i64>limit;
+    rows.truncate(limit as usize);
+    Ok(Json(json!({"messages":rows.into_iter().map(|v|v.0).collect::<Vec<_>>(),"has_more":has_more})))
+}
+
+fn context_sizes(older:usize,newer:usize,limit:usize)->(usize,usize){
+    let rest=limit.saturating_sub(1);
+    let older_take=older.min(rest/2);
+    let newer_take=newer.min(rest-older_take);
+    let older_take=older.min(rest-newer_take);
+    (older_take,newer_take)
+}
+
+/// Jump to a known search hit, then continue normal history navigation in either
+/// direction. Focal deletion/not found is a 404, never an old recovered body.
+/// Neighboring deleted rows remain ordinary tombstones with empty body.
+pub(crate) async fn message_context(State(s):State<AppState>,headers:HeaderMap,Path(cid):Path<i64>,Query(p):Query<MessageContext>)->Result<Json<Value>>{
+    let user=auth::require_user(&s,&headers).await?;
+    let mut tx=private_read_snapshot(&s,cid,user).await?;
+    let mid=id_required(p.message_id)?;
+    let limit=p.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit){return Err(ApiError::bad("Context limit must be 1–100"));}
+    let target=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
+        "SELECT instamaps_v3.message_json(m) FROM instamaps_v3.messages m
+         WHERE m.conversation_id=$1 AND m.id=$2 AND m.deleted_at IS NULL")
+        .bind(cid).bind(mid).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::missing)?;
+    let mut older=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
+        "SELECT instamaps_v3.message_json(m) FROM instamaps_v3.messages m
+         WHERE m.conversation_id=$1 AND m.id<$2 ORDER BY m.id DESC LIMIT $3")
+        .bind(cid).bind(mid).bind(limit).fetch_all(&mut *tx).await?;
+    let mut newer=sqlx::query_scalar::<_,sqlx::types::Json<Value>>(
+        "SELECT instamaps_v3.message_json(m) FROM instamaps_v3.messages m
+         WHERE m.conversation_id=$1 AND m.id>$2 ORDER BY m.id ASC LIMIT $3")
+        .bind(cid).bind(mid).bind(limit).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    let (older_take,newer_take)=context_sizes(older.len(),newer.len(),limit as usize);
+    let has_older=older.len()>older_take;
+    let has_newer=newer.len()>newer_take;
+    older.truncate(older_take);
+    newer.truncate(newer_take);
+    older.reverse();
+    let mut messages=Vec::with_capacity(older_take+1+newer_take);
+    messages.extend(older.into_iter().map(|v|v.0));
+    messages.push(target.0);
+    messages.extend(newer.into_iter().map(|v|v.0));
+    Ok(Json(json!({"messages":messages,"has_older":has_older,"has_newer":has_newer})))
+}
+
 async fn owned_message(tx:&mut Transaction<'_,Postgres>,cid:i64,mid:i64,user:i64)->Result<(Option<String>,bool)>{
     id_required(mid)?;
     let row=sqlx::query("SELECT sender_id,body,deleted_at IS NOT NULL AS deleted FROM instamaps_v3.messages WHERE conversation_id=$1 AND id=$2 FOR UPDATE")
@@ -375,6 +508,44 @@ pub(crate) async fn delete_message(State(s):State<AppState>,headers:HeaderMap,Pa
     let result=message(&mut tx,cid,mid).await?;
     tx.commit().await?;
     Ok(Json(result))
+}
+const REACTION_EMOJI: &[&str] = &["👍","❤️","😂","😮","😢","🔥"];
+fn valid_reaction(emoji:&str)->bool { REACTION_EMOJI.contains(&emoji) }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PutReaction { emoji:String }
+
+async fn change_reaction(s:&AppState,headers:&HeaderMap,cid:i64,mid:i64,emoji:Option<String>)->Result<Json<Value>>{
+    let user=auth::require_user(s,headers).await?;
+    id_required(mid)?;
+    if emoji.as_deref().is_some_and(|v|!valid_reaction(v)){
+        return Err(ApiError::bad("Unsupported message reaction"));
+    }
+    let mut tx=s.db.begin().await?;
+    // Serialize against message deletion and other conversation mutations.
+    let p=pair(&mut tx,cid,user,true).await?;
+    let deleted=sqlx::query_scalar::<_,bool>("SELECT deleted_at IS NOT NULL FROM instamaps_v3.messages WHERE conversation_id=$1 AND id=$2 FOR UPDATE")
+        .bind(cid).bind(mid).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::missing)?;
+    if deleted{return Err(ApiError::conflict("A deleted message cannot receive reactions"));}
+    let changed=match emoji {
+        Some(emoji)=>sqlx::query("INSERT INTO instamaps_v3.message_reactions(conversation_id,message_id,user_id,emoji) VALUES($1,$2,$3,$4)
+            ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=EXCLUDED.emoji WHERE message_reactions.emoji IS DISTINCT FROM EXCLUDED.emoji")
+            .bind(cid).bind(mid).bind(user).bind(emoji).execute(&mut *tx).await?.rows_affected(),
+        None=>sqlx::query("DELETE FROM instamaps_v3.message_reactions WHERE conversation_id=$1 AND message_id=$2 AND user_id=$3")
+            .bind(cid).bind(mid).bind(user).execute(&mut *tx).await?.rows_affected(),
+    };
+    // A reaction does not bump the chat order or unread state. No content in the WS hint.
+    if changed>0{notify(&mut tx,&p,"message.updated",cid,mid).await?;}
+    let result=message(&mut tx,cid,mid).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
+pub(crate) async fn put_reaction(State(s):State<AppState>,headers:HeaderMap,Path((cid,mid)):Path<(i64,i64)>,Json(b):Json<PutReaction>)->Result<Json<Value>>{
+    change_reaction(&s,&headers,cid,mid,Some(b.emoji)).await
+}
+pub(crate) async fn delete_reaction(State(s):State<AppState>,headers:HeaderMap,Path((cid,mid)):Path<(i64,i64)>)->Result<Json<Value>>{
+    change_reaction(&s,&headers,cid,mid,None).await
 }
 pub(crate) async fn mark_read(State(s):State<AppState>,headers:HeaderMap,Path(cid):Path<i64>,Json(b):Json<ReadMessage>)->Result<Json<Value>>{
     let user=auth::require_user(&s,&headers).await?;
@@ -514,6 +685,11 @@ async fn socket_session(mut socket:WebSocket,s:AppState,permit:OwnedSemaphorePer
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn reaction_allowlist_is_exact(){
+        for emoji in REACTION_EMOJI { assert!(valid_reaction(emoji)); }
+        for emoji in ["","❤","👍🏻","👍👍"," 🔥","anything"] { assert!(!valid_reaction(emoji)); }
+        assert!(serde_json::from_str::<PutReaction>(r#"{"emoji":"👍","user_id":2}"#).is_err());
+    }
     #[test]fn ids_and_body(){
         assert!(!valid_id(0));assert!(!valid_id(-1));assert!(!valid_id(i64::MAX));
         assert_eq!(body_text(" Привет! ").unwrap(),"Привет!");
@@ -538,5 +714,38 @@ mod tests{
         assert!(origin_allowed(&h,Some("https://photos.example")));
         h.append(header::ORIGIN,"https://evil.example".parse().unwrap());
         assert!(!origin_allowed(&h,Some("https://photos.example")));
+    }
+}
+
+#[cfg(test)]
+mod private_search_tests{
+    use super::*;
+    #[test]fn bounded_literal_search(){
+        assert_eq!(search_pattern(" 50%_! ").unwrap(),"%50!%!_!!%");
+        assert_eq!(search_pattern("Ж").unwrap(),"%Ж%");
+        assert!(search_pattern("").is_err() && search_pattern("   ").is_err());
+        assert!(search_pattern("x\0y").is_err());
+        assert!(search_pattern(&"x".repeat(121)).is_err());
+        assert!(search_pattern(&"🌳".repeat(120)).is_ok());
+    }
+    #[test]fn context_window_fills_available_neighbors(){
+        assert_eq!(context_sizes(10,10,5),(2,2));
+        assert_eq!(context_sizes(10,0,5),(4,0));
+        assert_eq!(context_sizes(0,10,5),(0,4));
+        assert_eq!(context_sizes(1,10,5),(1,3));
+        assert_eq!(context_sizes(10,1,5),(3,1));
+        assert_eq!(context_sizes(1,1,5),(1,1));
+        assert_eq!(context_sizes(100,100,1),(0,0));
+    }
+    #[test]fn search_permits_released_after_request(){
+        let limiter=SearchLimiter::new(2);
+        let a=limiter.acquire(1).unwrap();
+        assert!(limiter.acquire(1).is_err());
+        let b=limiter.acquire(2).unwrap();
+        assert!(limiter.acquire(3).is_err());
+        drop(a);
+        assert!(limiter.acquire(1).is_ok());
+        drop(b);
+        assert!(limiter.acquire(3).is_ok());
     }
 }

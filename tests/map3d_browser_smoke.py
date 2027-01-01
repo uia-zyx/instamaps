@@ -213,6 +213,10 @@ def live_map(browser):
     # With a separately configured user-supplied DEM, render native Mercator
     # terrain instead of incorrectly combining DEM with the pinned globe.
     if os.environ.get('INSTAMAPS_MAP3D_EXPECT_DEM')=='1':
+        # The optional DEM screenshot is intentionally smaller: software WebGL
+        # terrain readback at 1440px can exceed browser screenshot timeouts.
+        page.set_viewport_size({'width':1000,'height':660})
+        terrain_before=camera(page)
         page.get_by_role('button',name='Рельеф 3D',exact=True).click()
         expect(frame).to_have_attribute('data-view-mode','terrain')
         expect(frame).to_have_attribute('data-projection','mercator')
@@ -224,7 +228,7 @@ def live_map(browser):
         label_and_screenshot(page,'desktop-3d-terrain-synthetic-dem-fixture',dem=True)
         page.get_by_role('button',name='Плоская карта 2D',exact=True).click()
         expect(frame).to_have_attribute('data-terrain-source','')
-        assert_camera_close(before,camera(page))
+        assert_camera_close(terrain_before,camera(page))
     assert not errors, errors
     assert counts['external_blocked']==0, counts
     print('PASS native globe/2D camera/marker identity, selected actual post, pitch/bearing; local tile counts:', counts)
@@ -247,6 +251,7 @@ def offline_map(browser):
 
 def unavailable_terrain(browser):
     context,page,errors=launch(browser)
+    page.set_viewport_size({'width':1000,'height':660})
     counts=install_routes(page,fail_dem=True)
     page.goto(BASE+'/map')
     expect(page.get_by_role('button',name='Рельеф 3D',exact=True)).to_be_enabled(timeout=25000)

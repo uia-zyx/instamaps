@@ -18,7 +18,7 @@ const texts=['Привет! Видела твой кадр с Байкала. О
 const initial=Array.from({length:55},(_,i)=>({id:101+i,conversation_id:10,sender_id:i%2?1:2,body:i<49?'Тестовая история, сообщение '+(i+1):texts[i-49],client_id:'old-'+i,created_at:new Date(Date.now()-(55-i)*360000).toISOString(),edited_at:null,deleted_at:null,reply_to_id:null}))
 let rows={10:initial,11:[{id:201,conversation_id:11,sender_id:3,body:'Когда будет следующая прогулка?',client_id:'old-anya',created_at:now(),edited_at:null,deleted_at:null,reply_to_id:null}]}
 let list=[{id:10,peer:alex,unread_count:2,updated_at:now(),peer_read_message_id:153},{id:11,peer:anya,unread_count:1,updated_at:new Date(Date.now()-60000).toISOString(),peer_read_message_id:null}]
-let nextMessage=300,readCalls=[],sendIds=[],failedOnce=false,sockets=[],socketAuths=[],messagesGets=[]
+let nextMessage=300,readCalls=[],sendIds=[],failedOnce=false,sockets=[],socketAuths=[],messagesGets=[],searchCalls=[],contextCalls=[],reactionFail=true
 function conversationResponse(c){return {...c,last_message:[...(rows[c.id]||[])].sort((a,b)=>a.id-b.id).slice(-1)[0]||null}}
 function notify(event){for(const s of sockets)try{s.send(JSON.stringify(event))}catch{}}
 function pushPeer(body,id=10){
@@ -53,6 +53,26 @@ async function fixture(page){
    const data=req.postDataJSON();let c=list.find(c=>c.peer.id===data.user_id)
    if(!c){c={id:20,peer:[alex,anya,lena].find(p=>p.id===data.user_id),unread_count:0,updated_at:now(),peer_read_message_id:null};list.unshift(c);rows[c.id]=[]}
    return respond(conversationResponse(c),201)
+  }
+  const special=path.match(/^\/api\/v1\/conversations\/(\d+)\/messages\/(search|context|(\d+)\/reaction)$/)
+  if(special){
+   const cid=Number(special[1]),kind=special[2],id=Number(special[3]);if(!rows[cid])return respond({detail:'Not found'},404)
+   if(kind==='search'){
+    assert.equal(method,'POST');assert.equal(url.search,'');const data=req.postDataJSON();searchCalls.push(data)
+    const matches=rows[cid].filter(r=>!r.deleted_at&&(!data.before||r.id<data.before)&&r.body.toLowerCase().includes(data.q.toLowerCase())).sort((a,b)=>b.id-a.id)
+    return respond({messages:matches.slice(0,data.limit),has_more:matches.length>data.limit})
+   }
+   if(kind==='context'){
+    const mid=Number(url.searchParams.get('message_id')),limit=Number(url.searchParams.get('limit'));contextCalls.push(mid)
+    const sorted=rows[cid].slice().sort((a,b)=>a.id-b.id),i=sorted.findIndex(r=>r.id===mid&&!r.deleted_at);if(i<0)return respond({detail:'Not found'},404)
+    const start=Math.max(0,Math.min(i-Math.floor(limit/2),sorted.length-limit))
+    return respond({messages:sorted.slice(start,start+limit),has_older:start>0,has_newer:start+limit<sorted.length})
+   }
+   const message=rows[cid].find(m=>m.id===id&&!m.deleted_at);if(!message)return respond({detail:'Not found'},404)
+   if(reactionFail){reactionFail=false;return respond({detail:'Тестовая ошибка реакции'},503)}
+   message.reactions=(message.reactions||[]).filter(r=>r.user_id!==1)
+   if(method==='PUT'){const {emoji}=req.postDataJSON();assert.ok(['👍','❤️','😂','😮','😢','🔥'].includes(emoji));message.reactions.push({emoji,user_id:1})}else assert.equal(method,'DELETE')
+   return respond(message)
   }
   const m=path.match(/^\/api\/v1\/conversations\/(\d+)\/(messages|read)(?:\/(\d+))?$/)
   if(m){
@@ -99,6 +119,44 @@ async function fixture(page){
  assert.ok(socketAuths.length>=1)
  await page.screenshot({path:out+'/01-desktop-thread-fixture.png'})
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+ // Search uses private POST, debounce, pagination and historical context without receipt.
+ await page.waitForTimeout(500)
+ await page.getByRole('button',{name:'Поиск в диалоге'}).click()
+ const search=page.getByRole('textbox',{name:'Найти сообщение'})
+ await search.fill('старый запрос');await search.fill('Тестовая история')
+ await page.locator('.message-search-result').first().waitFor()
+ assert.equal(searchCalls.filter(c=>c.q==='старый запрос').length,0)
+ assert.equal(await page.locator('.message-search-result').count(),30)
+ await page.getByRole('button',{name:'Ещё результаты'}).click()
+ await page.waitForFunction(()=>document.querySelectorAll('.message-search-result').length===49)
+ await page.screenshot({path:out+'/06-desktop-search-fixture.png'})
+ const readBefore=readCalls.length
+ await page.locator('.message-search-result').last().click()
+ await page.locator('.history-context-banner').waitFor()
+ assert.ok(contextCalls.includes(101))
+ await page.locator('[data-message-id="101"].highlighted').waitFor()
+ await page.waitForTimeout(500)
+ assert.equal(readCalls.length,readBefore,'historical jump must not mark read')
+ await page.getByRole('button',{name:'К последним сообщениям'}).click()
+ await page.locator('[data-message-id="155"]').waitFor()
+ const msg=page.locator('[data-message-id="155"]')
+ await msg.getByRole('button',{name:'Реакция на сообщение 155'}).click()
+ await msg.getByRole('button',{name:'Нравится',exact:true}).click()
+ await msg.getByText('Тестовая ошибка реакции',{exact:true}).waitFor()
+ assert.equal(await msg.locator('.reaction-chip').count(),0,'failed mutation is not optimistic')
+ await msg.getByRole('button',{name:'Нравится',exact:true}).click()
+ await msg.getByRole('button',{name:'Нравится · 1'}).waitFor()
+ assert.equal(await msg.getByRole('button',{name:'Нравится · 1'}).getAttribute('aria-pressed'),'true')
+ await msg.getByRole('button',{name:'Нравится · 1'}).click()
+ await msg.locator('.reaction-chip').waitFor({state:'detached'})
+ rows[10].find(r=>r.id===155).reactions=[{emoji:'🔥',user_id:2}]
+ notify({type:'message.updated',conversation_id:10,message_id:155})
+ await msg.getByRole('button',{name:'Огонь · 1'}).waitFor()
+ await msg.getByRole('button',{name:'Реакция на сообщение 155'}).click()
+ assert.equal(await msg.locator('.reaction-picker').evaluate(e=>{const a=e.getBoundingClientRect(),b=e.closest('.message-scroller').getBoundingClientRect();return a.bottom<=b.bottom+1&&a.top>=b.top-1}),true,'reaction picker fully visible')
+ await page.screenshot({path:out+'/07-desktop-reactions-fixture.png'})
+ await page.keyboard.press('Escape')
+ assert.equal(await msg.locator('.reaction-picker').count(),0)
  await page.getByRole('button',{name:'Загрузить предыдущие'}).click()
  await page.locator('[data-message-id="101"]').waitFor()
  assert.equal(await page.locator('[data-message-id]').count(),55)
@@ -156,10 +214,20 @@ async function fixture(page){
  await mobile.locator('[data-message-id="'+missed.id+'"]').waitFor()
  assert.equal(await mobile.locator('.conversation-pane').isVisible(),false)
  await mobile.screenshot({path:out+'/05-mobile-thread-fixture.png'})
+ assert.ok(await mobile.locator('.message-composer').evaluate(e=>e.getBoundingClientRect().bottom<=(document.querySelector('.mobile-nav')?.getBoundingClientRect().top??innerHeight)+1),'composer stays above mobile navigation')
+ assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+ await mobile.getByRole('button',{name:'Поиск в диалоге'}).click()
+ await mobile.getByRole('textbox',{name:'Найти сообщение'}).fill('Байкала')
+ await mobile.locator('.message-search-result').waitFor()
+ await mobile.screenshot({path:out+'/08-mobile-search-fixture.png'})
+ await mobile.getByRole('button',{name:'Закрыть поиск'}).click()
+ await mobile.getByRole('button',{name:'Реакция на сообщение '+missed.id}).click()
+ await mobile.screenshot({path:out+'/09-mobile-reaction-fixture.png'})
+ assert.equal(await mobile.locator('.reaction-picker').evaluate(e=>{const a=e.getBoundingClientRect(),b=e.closest('.message-scroller').getBoundingClientRect();return a.bottom<=b.bottom+1&&a.top>=b.top-1}),true,'mobile reaction picker fully visible')
  assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
  await mobile.getByRole('button',{name:'Назад к диалогам'}).click()
  await mobile.getByRole('button',{name:'Диалог с alex.north'}).waitFor()
  assert.deepEqual(errors,[])
  await browser.close()
- console.log('PASS synthetic messenger fixture: authenticated WS without token URL, 50+5 cursor history, pending retry same UUID, reply/edit/delete, incoming/reconnect, read cursor, recipients, mobile navigation, no persistent chat data/overflow/page errors')
+ console.log('PASS synthetic messenger fixture: private POST search + debounce + cursor + context no read; reaction failures + set/remove + WS + visible picker; authenticated WS without token URL, 50+5 cursor history, pending retry same UUID, reply/edit/delete, incoming/reconnect, read cursor, recipients, mobile navigation, no persistent chat data/overflow/page errors')
 })().catch(e=>{console.error(e);process.exit(1)})

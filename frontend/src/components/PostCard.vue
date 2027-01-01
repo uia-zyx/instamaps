@@ -47,9 +47,9 @@ async function share(){
     <footer class="photo-actions glass-overlay">
      <button class="text-btn like" :class="{liked:post.liked_by_me}" type="button" :disabled="busy" :aria-pressed="!!post.liked_by_me" :aria-label="post.liked_by_me?'Убрать лайк':'Поставить лайк'" @click="like"><Icon name="heart" :size="21"/>{{normalizeCount(post.likes_count)}}</button>
      <RouterLink class="text-btn" :to="{name:'post',params:{id:post.id},hash:'#comments'}" aria-label="Комментарии"><Icon name="comment" :size="20"/>{{normalizeCount(commentCount)}}</RouterLink>
-     <span class="text-btn photo-view-count"><Icon name="eye" :size="18"/>{{normalizeCount(post.views)}}</span>
+     <span class="text-btn photo-view-count" :aria-label="'Просмотров: '+post.views"><Icon name="eye" :size="18"/>{{normalizeCount(post.views)}}</span>
      <button v-if="post.status==='published'" class="text-btn photo-bookmark" :class="{saved:post.bookmarked_by_me}" :aria-label="post.bookmarked_by_me?'Удалить из сохранённых':'Сохранить публикацию'" :aria-pressed="!!post.bookmarked_by_me" :disabled="bookmarkBusy" @click="bookmark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg></button>
-     <button class="text-btn" aria-label="Поделиться" @click="share"><Icon name="link" :size="20"/></button>
+     <button v-if="post.status==='published'" class="text-btn" aria-label="Поделиться" @click="share"><Icon name="link" :size="20"/></button>
     </footer>
    </div>
   </div>
@@ -62,3 +62,11 @@ async function share(){
   </div>
  </article>
 </template>
+
+<style scoped>
+.photo-actions :is(button,a){min-height:40px;min-width:40px;justify-content:center;}
+.photo-actions{gap:4px;}
+.photo-author,.photo-actions,.photo-geo{background-color:#17171de0;}
+@media (max-width:680px){.photo-actions :is(button,a){min-width:44px;min-height:44px;} .photo-actions{gap:2px;}}
+@media(max-width:350px){.photo-actions :is(button,a){min-width:40px;}}
+</style>

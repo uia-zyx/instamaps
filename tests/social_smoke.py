@@ -74,8 +74,10 @@ def main():
     assert not request(f'/api/v1/posts/{pid}/comments')
     from messaging_ws_smoke import check_ws
     check_ws(owner,friend,stranger,cid)
+    from message_search_smoke import check_message_search
+    search_trace_marker=check_message_search(owner,friend,stranger,cid,outsider["id"],verify_trace=False)
     # Fixture for two actual browser sessions; only isolated CI test accounts.
-    Path('/tmp/instamaps-social-ci-fixture.json').write_text(json.dumps({'owner_email':owner_email,'peer_email':peer_email,'owner_username':me['username'],'peer_username':peer['username'],'password':PASSWORD,'conversation_id':cid,'post_id':pid}))
+    Path('/tmp/instamaps-social-ci-fixture.json').write_text(json.dumps({'owner_email':owner_email,'peer_email':peer_email,'owner_username':me['username'],'peer_username':peer['username'],'password':PASSWORD,'conversation_id':cid,'post_id':pid,'search_trace_marker':search_trace_marker}))
     print('PASS: durable direct messages, permissions, idempotency, paging, read/edit/delete, social follows/bookmarks, comment ownership')
 
 

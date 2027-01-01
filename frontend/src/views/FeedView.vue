@@ -5,7 +5,7 @@ import {usePosts} from '../usePosts'
 import PostCard from '../components/PostCard.vue'
 import StatePanel from '../components/StatePanel.vue'
 import Icon from '../components/Icon.vue'
-const {posts,loading,error,total,hasMore,load,update,more,retry}=usePosts()
+const {posts,loading,error,total,hasMore,load,update,more,retry}=usePosts(18,true)
 onMounted(()=>load())
 watch(()=>auth.user?.id,()=>load())
 const tags=computed(()=>{const counts=new Map<string,number>();for(const post of posts.value)for(const tag of post.tags||[])counts.set(tag,(counts.get(tag)||0)+1);return [...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(x=>x[0])})

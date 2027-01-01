@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,ref,watch} from 'vue'
+import {computed,nextTick,onBeforeUnmount,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {auth,logout} from './api'
 import Icon from './components/Icon.vue'
@@ -21,19 +21,21 @@ const nav=[
 const search=ref('')
 watch(()=>route.query.q,q=>{search.value=typeof q==='string'?q:''},{immediate:true})
 const submitSearch=()=>router.push({name:'search',query:{q:search.value.trim()||undefined}})
+const content=ref<HTMLElement>()
+watch(()=>route.path,async(_,previous)=>{if(!previous||previous==='/'||route.name==='map'||route.name==='messages'||route.hash)return;await nextTick();content.value?.focus({preventScroll:true})})
 const title=computed(()=>String(route.meta.title||'InstaMaps'))
 function signOut(){logout();router.push({name:'feed'})}
 </script>
 <template>
  <div class="shell">
-  <a class="skip-link" href="#content">Перейти к содержимому</a>
+  <a class="skip-link" href="#content" @click.prevent="content?.focus();content?.scrollIntoView()">Перейти к содержимому</a>
   <aside class="sidebar">
    <RouterLink class="brand" to="/feed"><img src="/icon.svg" width="42" height="42" alt=""><span>Insta<span class="brand-accent">Maps</span><small>Места. Люди. Истории.</small></span></RouterLink>
-   <div class="nav-group">
+   <nav class="nav-group" aria-label="Основная навигация">
     <span class="overline nav-label">Обзор</span>
-    <RouterLink v-for="item in nav" :key="item.name" :to="{name:item.name}" class="nav-item" :class="{active:route.name===item.name}" :aria-current="route.name===item.name?'page':undefined"><Icon :name="item.icon"/>{{item.label}}<span v-if="item.name==='messages'&&unreadMessages>0" class="nav-unread" :aria-label="'Непрочитанных '+unreadMessages">{{unreadLabel}}</span></RouterLink>
-   </div>
-   <RouterLink :to="{name:'publish'}" class="button primary publish-nav"><Icon name="plus"/>Новая публикация</RouterLink>
+    <RouterLink v-for="item in nav" :key="item.name" :to="{name:item.name}" class="nav-item" :title="item.label" :aria-label="item.name==='messages'&&unreadMessages?item.label+', непрочитанных '+unreadMessages:item.label" :class="{active:route.name===item.name}" :aria-current="route.name===item.name?'page':undefined"><Icon :name="item.icon"/>{{item.label}}<span v-if="item.name==='messages'&&unreadMessages>0" class="nav-unread" :aria-label="'Непрочитанных '+unreadMessages">{{unreadLabel}}</span></RouterLink>
+   </nav>
+   <RouterLink :to="{name:'publish'}" class="button primary publish-nav" aria-label="Новая публикация" title="Новая публикация"><Icon name="plus"/>Новая публикация</RouterLink>
    <div class="side-spacer"></div>
    <div class="side-foot">
     <button class="nav-item theme-button" :title="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark"><Icon :name="dark?'sun':'moon'"/>{{dark?'Светлая тема':'Тёмная тема'}}</button>
@@ -48,17 +50,19 @@ function signOut(){logout();router.push({name:'feed'})}
     <form class="global-search" role="search" @submit.prevent="submitSearch"><Icon name="search" :size="20"/><input v-model="search" aria-label="Поиск фотографий" placeholder="Поиск фотографий и мест…" maxlength="120"><button v-if="search" type="submit" class="icon-btn" aria-label="Найти"><Icon name="arrow" :size="19"/></button></form>
     <div class="header-end"><button class="icon-btn mobile-theme" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark"><Icon :name="dark?'sun':'moon'"/></button><RouterLink v-if="auth.user" to="/profile" class="top-avatar" aria-label="Мой профиль"><Avatar :name="auth.user.username" :url="auth.user.avatar_url" :size="37"/></RouterLink><RouterLink v-else class="top-login" to="/auth">Войти <Icon name="arrow" :size="17"/></RouterLink></div>
    </header>
-   <main class="main-content" id="content" tabindex="-1"><RouterView/></main>
+   <main ref="content" class="main-content" id="content" tabindex="-1"><RouterView/></main>
   </div>
   <nav class="mobile-nav with-messages" aria-label="Навигация">
-   <RouterLink v-for="item in nav.slice(0,4)" :key="item.name" :to="{name:item.name}" :class="{active:route.name===item.name}"><Icon :name="item.icon"/><small>{{item.label}}</small><span v-if="item.name==='messages'&&unreadMessages>0" class="nav-unread" :aria-label="'Непрочитанных '+unreadMessages">{{unreadLabel}}</span></RouterLink>
-   <RouterLink :to="{name:'publish'}" :class="{active:route.name==='publish'}"><Icon name="plus"/><small>Добавить</small></RouterLink>
-   <RouterLink :to="{name:'profile'}" :class="{active:route.name==='profile'}"><Icon name="user"/><small>Профиль</small></RouterLink>
+   <RouterLink v-for="item in nav.slice(0,4)" :key="item.name" :to="{name:item.name}" :class="{active:route.name===item.name}" :aria-label="item.name==='messages'&&unreadMessages?item.label+', непрочитанных '+unreadMessages:item.label" :aria-current="route.name===item.name?'page':undefined"><Icon :name="item.icon"/><small>{{item.label}}</small><span v-if="item.name==='messages'&&unreadMessages>0" class="nav-unread" :aria-label="'Непрочитанных '+unreadMessages">{{unreadLabel}}</span></RouterLink>
+   <RouterLink :to="{name:'publish'}" :class="{active:route.name==='publish'}" aria-label="Добавить публикацию" :aria-current="route.name==='publish'?'page':undefined"><Icon name="plus"/><small>Добавить</small></RouterLink>
+   <RouterLink :to="{name:'profile'}" :class="{active:route.name==='profile'}" aria-label="Профиль" :aria-current="route.name==='profile'?'page':undefined"><Icon name="user"/><small>Профиль</small></RouterLink>
   </nav>
  </div>
 </template>
 
 <style>
+/* Keep the keyboard-only escape hatch out of fullscreen/long-page captures until focused. */
+.skip-link:not(:focus){clip-path:inset(50%);pointer-events:none;}
 .nav-item,.mobile-nav>a{position:relative}
 .nav-unread{background:#d85fa8;color:#fff;border-radius:20px;min-width:19px;height:19px;display:inline-grid;place-items:center;padding:0 5px;line-height:1;font-size:10px;font-weight:750;margin-left:auto;flex:none}
 @media(max-width:930px){.sidebar .nav-unread{position:absolute;top:3px;right:2px}}

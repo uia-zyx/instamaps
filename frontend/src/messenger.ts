@@ -1,9 +1,11 @@
 import { computed, reactive, readonly, watch } from 'vue'
 import { apiWebSocketURL, auth, errorText, request, type User } from './api'
 
+export type ReactionEmoji="👍"|"❤️"|"😂"|"😮"|"😢"|"🔥"
+export const reactionChoices:ReadonlyArray<{emoji:ReactionEmoji;label:string}>=[{emoji:"👍",label:"Нравится"},{emoji:"❤️",label:"Любовь"},{emoji:"😂",label:"Смешно"},{emoji:"😮",label:"Удивление"},{emoji:"😢",label:"Грусть"},{emoji:"🔥",label:"Огонь"}]
 export type Message = {
  id:number;conversation_id:number;sender_id:number;body:string;client_id:string;created_at:string;
- edited_at?:string|null;deleted_at?:string|null;reply_to_id?:number|null
+ edited_at?:string|null;deleted_at?:string|null;reply_to_id?:number|null;reactions?:ReadonlyArray<{emoji:ReactionEmoji;user_id:number}>
 }
 export type Conversation = {
  id:number;peer:User;last_message?:Message|null;unread_count:number;updated_at:string;peer_read_message_id?:number|null
@@ -212,4 +214,18 @@ export async function deleteMessage(id:number,message_id:number){
 export async function markConversationRead(id:number,message_id:number){
  const result=await request<{message_id:number}>(conversationPath(id)+'/read',json('POST',{message_id}))
  scheduleListRefresh();return result.message_id
+}
+
+export function searchMessages(id:number,q:string,before?:number,signal?:AbortSignal){
+ return request<MessagePage>(conversationPath(id)+'/messages/search',json('POST',{q,before,limit:30},signal?AbortSignal.any([signal,AbortSignal.timeout(12000)]):AbortSignal.timeout(12000)))
+}
+export function messageContext(id:number,mid:number,signal?:AbortSignal){
+ return request<{messages:Message[];has_older:boolean;has_newer:boolean}>(conversationPath(id)+'/messages/context?message_id='+mid+'&limit=50',{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000)})
+}
+export async function setReaction(id:number,mid:number,emoji:ReactionEmoji|null){
+ const epoch=generation
+ const path=conversationPath(id)+'/messages/'+mid+'/reaction'
+ const result=await request<Message>(path,emoji?json('PUT',{emoji}):{method:'DELETE',signal:AbortSignal.timeout(20000)})
+ if(epoch===generation){emit({type:'local.message',conversation_id:id,message_id:result.id,message:result});scheduleListRefresh()}
+ return result
 }

@@ -6,9 +6,21 @@ import {auth,restoreSession} from './api'
 import './styles.css'
 import './photo-theme.css'
 import {installPhotoGlass} from './photo-theme'
+// Lazy views/fetched cards do not have their final height on the first render.
+function restoreScroll(position:{top?:number;left?:number},path:string){
+  return new Promise<typeof position|false>(resolve=>{
+    const start=performance.now()
+    const check=()=>{
+      if(router.currentRoute.value.fullPath!==path){resolve(false);return}
+      if(document.documentElement.scrollHeight-window.innerHeight>=(position.top??0)-1||performance.now()-start>1800){resolve(position);return}
+      requestAnimationFrame(check)
+    }
+    requestAnimationFrame(check)
+  })
+}
 const router=createRouter({
   history:createWebHistory(),
-  scrollBehavior:()=>({top:0}),
+  scrollBehavior:(to,from,saved)=>saved ? restoreScroll(saved,to.fullPath) : (to.hash==='#comments'?{el:'#comments',top:80}:to.path===from.path?false:{top:0}),
   routes:[
     {path:'/',redirect:'/feed'},
     {path:'/feed',name:'feed',component:FeedView,meta:{title:'Лента'}},

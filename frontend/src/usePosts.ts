@@ -1,11 +1,11 @@
 import {onBeforeUnmount,ref} from 'vue'
 import {errorText,listPosts,type Post,type PostQuery} from './api'
-export function usePosts(pageSize=18){
+export function usePosts(pageSize=18,resetOnQuery=false){
  const posts=ref<Post[]>([]),loading=ref(false),error=ref(''),total=ref(0),hasMore=ref(false)
  let controller:AbortController|undefined,requestNumber=0,offset=0,lastQuery:PostQuery={}
  async function load(query:PostQuery={},append=false){
   if(append&&loading.value)return
-  if(!append){controller?.abort();offset=0;lastQuery={...query}}
+  if(!append){controller?.abort();offset=0;lastQuery={...query};if(resetOnQuery){posts.value=[];total.value=0;hasMore.value=false}}
   const serial=++requestNumber
   controller=new AbortController();loading.value=true;error.value=''
   try{

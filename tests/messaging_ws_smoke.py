@@ -14,7 +14,7 @@ import time
 import urllib.parse
 import uuid
 
-from integration_smoke import BASE, request
+from integration_smoke import BASE, request, sql
 
 
 class Socket:
@@ -142,12 +142,71 @@ def check_ws(owner, peer, stranger, cid):
             try: event=c.event(max(0.01,deadline-time.monotonic()))
             except TimeoutError: break
             assert event.get('conversation_id') != cid, 'Outsider received private conversation notification'
+        assert created['reactions'] == []
+        reaction_path=f'/api/v1/conversations/{cid}/messages/{mid}/reaction'
+        owner_id=int(created['sender_id'])
+        peer_id=int(request('/api/v1/auth/users/me',token=peer)['id'])
+        stranger_id=int(request('/api/v1/auth/users/me',token=stranger)['id'])
+        request(reaction_path,'PUT',{'emoji':'👍'},expected=(401,))
+        request(reaction_path,'DELETE',expected=(401,))
+        request(reaction_path,'PUT',{'emoji':'👍'},token=stranger,expected=(403,404))
+        request(reaction_path,'DELETE',token=stranger,expected=(403,404))
+        request(reaction_path,'PUT',{'emoji':'unsupported'},token=owner,expected=(400,422))
+        def reactions(msg):
+            return {int(r['user_id']):r['emoji'] for r in msg['reactions']}
+        def assert_no_reaction_signal(ws):
+            deadline=time.monotonic()+0.5
+            while time.monotonic()<deadline:
+                try: event=ws.event(max(0.01,deadline-time.monotonic()))
+                except TimeoutError: break
+                assert event.get('conversation_id') != cid, 'Unexpected reaction notification'
+        result=request(reaction_path,'PUT',{'emoji':'👍'},token=peer)
+        assert reactions(result)=={peer_id:'👍'}
+        for ws in (a,b): expected_event(ws,'message.updated',cid,mid)
+        assert_no_reaction_signal(c)
+        assert reactions(request(reaction_path,'PUT',{'emoji':'👍'},token=peer))=={peer_id:'👍'}
+        for ws in (a,b): assert_no_reaction_signal(ws)
+        assert reactions(request(reaction_path,'PUT',{'emoji':'❤️'},token=owner))=={peer_id:'👍',owner_id:'❤️'}
+        for ws in (a,b): expected_event(ws,'message.updated',cid,mid)
+        assert reactions(request(reaction_path,'PUT',{'emoji':'🔥'},token=peer))=={peer_id:'🔥',owner_id:'❤️'}
+        for ws in (a,b): expected_event(ws,'message.updated',cid,mid)
+        assert reactions(request(reaction_path,'DELETE',token=peer))=={owner_id:'❤️'}
+        for ws in (a,b): expected_event(ws,'message.updated',cid,mid)
+        assert reactions(request(reaction_path,'DELETE',token=peer))=={owner_id:'❤️'}
+        for ws in (a,b): assert_no_reaction_signal(ws)
+        listed=request(f'/api/v1/conversations/{cid}/messages',token=peer)['messages']
+        assert reactions(next(row for row in listed if int(row['id'])==mid))=={owner_id:'❤️'}
+        # Direct SQL cannot add arbitrary emoji or outsider rows, even with a valid message ID.
+        for uid,emoji in [(stranger_id,'👍'),(peer_id,'invalid')]:
+            sql(f"""DO $$ BEGIN
+                BEGIN
+                    INSERT INTO instamaps_v3.message_reactions(conversation_id,message_id,user_id,emoji)
+                        VALUES({cid},{mid},{uid},'{emoji}');
+                    RAISE EXCEPTION 'expected reaction constraint';
+                EXCEPTION WHEN check_violation THEN NULL; END;
+            END $$""")
+        assert sql(f'SELECT count(*) FROM instamaps_v3.message_reactions WHERE message_id={mid}')=='1'
+        assert_no_reaction_signal(c)
         request(f'/api/v1/conversations/{cid}/read','POST',{'message_id':mid},token=peer,expected=(200,204))
         expected_event(a,'conversation.read',cid,mid)
         expected_event(b,'conversation.read',cid,mid)
         request(f'/api/v1/conversations/{cid}/messages/{mid}','DELETE',token=owner,expected=(200,204))
         expected_event(a,'message.deleted',cid,mid)
         expected_event(b,'message.deleted',cid,mid)
+        assert sql(f'SELECT count(*) FROM instamaps_v3.message_reactions WHERE message_id={mid}')=='0'
+        request(reaction_path,'PUT',{'emoji':'👍'},token=peer,expected=(409,))
+        request(reaction_path,'DELETE',token=peer,expected=(409,))
+        deleted=next(row for row in request(f'/api/v1/conversations/{cid}/messages',token=owner)['messages'] if int(row['id'])==mid)
+        assert deleted['reactions']==[] and deleted['deleted_at'] is not None
+        sql(f"""DO $$ BEGIN
+            BEGIN
+                INSERT INTO instamaps_v3.message_reactions(conversation_id,message_id,user_id,emoji)
+                    VALUES({cid},{mid},{peer_id},'👍');
+                RAISE EXCEPTION 'expected deleted message constraint';
+            EXCEPTION WHEN check_violation THEN NULL; END;
+        END $$""")
+        assert_no_reaction_signal(c)
+
         print('PASS: WebSocket Origin/auth, private participant signals, IDs-only delivery, read/delete notifications')
     finally:
         a.close(); b.close(); c.close()

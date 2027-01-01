@@ -123,3 +123,46 @@
  .message-bubble p{font-size:13px}.message-meta{font-size:10px}.message-tools .icon-btn{min-width:29px;min-height:27px;width:29px;height:27px}
  .message-composer{padding:9px 9px 7px}.composer-row{gap:6px}.composer-row textarea{font-size:13px;min-height:48px;padding:9px 11px}.send-message-button{min-height:42px;width:42px;min-width:42px;padding:9px;border-radius:11px;margin-bottom:3px}.send-message-button span{display:none}.composer-help{font-size:9px}.composer-help>span:first-child{display:none}.composer-help>span:last-child{margin-left:auto}.to-bottom{bottom:105px;right:13px}
 }
+
+/* Search / reactions stay within the conversation and reserve no permanent rail. */
+.thread-search-toggle.active{background:var(--accent-soft);color:var(--accent)}
+.thread-refresh{margin-left:0}
+.message-search-panel{flex:none;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface);max-height:min(39vh,310px);display:flex;flex-direction:column;min-height:0}
+.message-search-top{display:flex;align-items:center;gap:6px;flex:none}
+.message-search-top .chat-search{flex:1;margin:0}
+.message-search-results{overflow:auto;min-height:0;display:grid;gap:4px;padding-top:6px}
+.message-search-result{border:1px solid transparent;border-radius:10px;text-align:left;background:var(--surface-alt);color:var(--ink);padding:9px 12px;min-width:0}
+.message-search-result:hover{border-color:var(--accent)}
+.message-search-result>span{display:flex;gap:8px;justify-content:space-between;font-size:12px;align-items:center}
+.message-search-result time{color:var(--muted);font-size:10px}
+.message-search-result p{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}
+.search-hint{padding:9px 4px;color:var(--muted);font-size:12px}
+.history-context-banner{flex:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px;background:var(--accent-soft);color:var(--ink);font-size:12px}
+.history-context-banner button{font-weight:650;color:var(--accent);text-decoration:underline}
+.message-row.highlighted .message-bubble{outline:2px solid var(--accent);outline-offset:2px}
+.message-tools{min-height:25px;opacity:.72}
+.message-row:hover .message-tools,.message-row:focus-within .message-tools{opacity:1}
+.reaction-counts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.reaction-chip{display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:3px 8px;border:1px solid var(--line);border-radius:20px;background:var(--surface);color:var(--ink);min-height:27px}
+.reaction-chip.mine,.reaction-picker button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.reaction-picker{display:flex;gap:4px;flex-wrap:wrap;align-items:center;max-width:100%;padding:5px;border:1px solid var(--line);background:var(--surface);border-radius:12px;box-shadow:var(--shadow);margin:3px 0}
+.reaction-picker>button{width:36px;height:36px;min-width:36px;background:transparent;border:1px solid transparent;border-radius:9px;font-size:20px}
+.reaction-picker>button:hover{background:var(--surface-alt)}
+.reaction-picker>p{font-size:12px;color:var(--danger);padding:4px;flex-basis:100%}
+.reaction-picker>span{font-size:11px;color:var(--muted);padding:4px}
+.message-scroller{overflow-anchor:none}
+@media(max-width:680px){
+ .messenger-shell.thread-open{height:calc(100dvh - 215px);min-height:260px}
+ .messenger-shell.thread-open .message-scroller{padding:11px 9px}
+ .thread-header{gap:4px;padding:8px}
+ .thread-refresh{display:none}
+ .thread-search-toggle,.thread-back{min-width:40px;min-height:40px}
+ .message-tools .icon-btn{width:40px;min-width:40px;height:38px;min-height:38px}
+ .message-tools{opacity:1}
+ .reaction-picker>button{width:40px;height:40px}
+ .message-search-panel{padding:7px;max-height:34vh}
+ .message-search-top .chat-search{min-height:40px}
+ .message-search-result{padding:7px 10px}
+ .composer-row textarea{font-size:16px}
+}
+.connection-banner{flex:none;padding:7px 12px;color:var(--danger);background:var(--danger-soft);font-size:11px;line-height:1.35}

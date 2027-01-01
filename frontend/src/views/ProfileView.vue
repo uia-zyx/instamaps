@@ -13,7 +13,7 @@ const route=useRoute(),router=useRouter()
 const profile=ref<User|null>(null),loadingProfile=ref(false),profileError=ref(''),editing=ref(false),saving=ref(false),saveError=ref('')
 const username=ref(''),bio=ref(''),avatarFile=ref<File|null>(null),avatarPreview=ref(''),avatarInput=ref<HTMLInputElement>()
 const filter=ref<Post['status']|'saved'>('published')
-const {posts,loading,error,total,hasMore,load,more,retry}=usePosts()
+const {posts,loading,error,total,hasMore,load,more,retry}=usePosts(18,true)
 const owner=computed(()=>!!auth.user&&profile.value?.id===auth.user.id)
 const guest=computed(()=>!route.params.id&&!auth.user)
 const cover=ref(''),publishedTotal=ref<number|null>(null),mapPosts=ref<Post[]>([]),mapSelected=ref<number|null>(null),mapPost=computed(()=>mapPosts.value.find(p=>p.id===mapSelected.value))
@@ -29,7 +29,7 @@ const commentsCount=(p:Post)=>(p as Post&{comments_count?:number}).comments_coun
 const tabs=[['published','Галерея'],['draft','Черновики'],['archived','Архив'],['saved','Сохранённые']] as const
 let controller:AbortController|undefined,savedController:AbortController|undefined,peopleController:AbortController|undefined,requestNumber=0
 function syncPublished(){
- if(!profile.value||filter.value!=='published')return
+ if(!profile.value||filter.value!=='published'||loading.value)return
  const items=posts.value.filter(p=>p.status==='published'&&p.author.id===profile.value?.id)
  if(items.length||!loading.value){
   cover.value=items.find(p=>p.images?.length)?.images[0]?.preview_url||items.find(p=>p.images?.length)?.images[0]?.thumb_url||''
@@ -40,7 +40,7 @@ function syncPublished(){
 watch([posts,loading,total],syncPublished,{deep:true})
 async function fetchProfile(){
  controller?.abort();savedController?.abort();peopleController?.abort();controller=new AbortController();const n=++requestNumber
- editing.value=false;profileError.value='';loadingProfile.value=true;profile.value=null;cover.value='';mapPosts.value=[];mapSelected.value=null;publishedTotal.value=null;social.value=null;socialError.value='';socialBusy.value=false;listType.value=null;people.value=[];peopleLoading.value=false;peopleHasMore.value=false;savedPosts.value=[];savedLoading.value=false;savedTotal.value=0;savedError.value=''
+ cancelEdit();profileError.value='';loadingProfile.value=true;profile.value=null;cover.value='';mapPosts.value=[];mapSelected.value=null;publishedTotal.value=null;social.value=null;socialError.value='';socialBusy.value=false;listType.value=null;people.value=[];peopleLoading.value=false;peopleHasMore.value=false;savedPosts.value=[];savedLoading.value=false;savedTotal.value=0;savedError.value=''
  try{
   const id=typeof route.params.id==='string'&&route.params.id?route.params.id:auth.user?.id
   if(!id)return
@@ -82,7 +82,7 @@ async function fetchSaved(append=false){
 function selectFilter(value:typeof filter.value){
  filter.value=value
  if(!profile.value)return
- if(value==='saved'){void fetchSaved();return}
+ if(value==='saved'){savedPosts.value=[];savedTotal.value=0;void fetchSaved();return}
  savedController?.abort();void load({author_id:profile.value.id,status:value})
 }
 function showMore(){if(filter.value==='saved')void fetchSaved(true);else void more()}
@@ -128,7 +128,7 @@ onBeforeUnmount(()=>{controller?.abort();savedController?.abort();peopleControll
    <div class="section-header profile-gallery-heading"><h2>Галерея <span v-if="!shownLoading" class="muted small">{{shownTotal}}</span></h2><div v-if="owner" class="segmented profile-tabs" role="group" aria-label="Статус публикаций"><button v-for="item in tabs" :key="item[0]" :class="{active:filter===item[0]}" :aria-pressed="filter===item[0]" @click="selectFilter(item[0])">{{item[1]}}</button></div></div>
    <StatePanel :loading="shownLoading&&!shownPosts.length" :error="shownError&&!shownPosts.length?shownError:undefined" :empty="!shownLoading&&!shownError&&!shownPosts.length" :title="filter==='saved'?'Нет сохранённых фотографий':'Пока нет публикаций'" :description="filter==='saved'?'Сохраняйте любимые кадры из ленты.':'Здесь появятся фотографии автора.'" @retry="retryShown"/>
    <div class="profile-gallery"><RouterLink v-for="post in shownPosts" :key="post.id" class="gallery-tile" :to="{name:'post',params:{id:post.id}}" :aria-label="post.title"><Photo :src="post.images?.[0]?.preview_url||post.images?.[0]?.thumb_url" :alt="post.title"/><span v-if="post.images?.length>1" class="gallery-multi"><Icon name="image" :size="16"/></span><span class="gallery-caption"><strong>{{post.title}}</strong><span><Icon name="heart" :size="14"/>{{normalizeCount(post.likes_count)}} <Icon name="comment" :size="14"/>{{normalizeCount(commentsCount(post))}}</span></span></RouterLink></div>
-   <p v-if="shownError&&shownPosts.length" class="inline-error">{{shownError}}</p><div v-if="shownHasMore" class="load-more"><button class="button secondary" :disabled="shownLoading" @click="showMore">Показать ещё</button></div>
+   <p v-if="shownError&&shownPosts.length" class="inline-error" role="alert">{{shownError}} <button class="text-btn" @click="showMore">Повторить</button></p><div v-if="shownHasMore" class="load-more"><button class="button secondary" :disabled="shownLoading" @click="showMore">Показать ещё</button></div>
   </template>
  </section>
 </template>

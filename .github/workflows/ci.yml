@@ -6,7 +6,8 @@ permissions:
   contents: read
 concurrency:
   group: instamaps-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve useful main verification while newer main commits queue; PRs still cancel stale runs.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   integration:
     runs-on: ubuntu-24.04
@@ -107,6 +108,8 @@ jobs:
         run: python3 tests/messenger_browser_smoke.py
       - name: Real privacy-safe distributed trace
         run: python3 tests/trace_smoke.py
+      - name: Private search trace privacy
+        run: python3 tests/private_search_trace_smoke.py
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
