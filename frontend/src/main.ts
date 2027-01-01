@@ -1,44 +1,26 @@
-import { createApp } from "vue";
-import { createPinia } from "pinia";
-import { createVuestic } from "vuestic-ui";
-import "vuestic-ui/css";
-
-import App from "./App.vue";
-import router from "./router";
-import { i18n } from "./i18n";
- 
-
-const app = createApp(App);
-
-app.use(createPinia());
-app.use(router);
-app.use(i18n);
-app.use(
-  createVuestic({
-    config: {
-      colors: {
-        variables: {
-          primary: "#4F46E5",
-          secondary: "#6B7280",
-          success: "#10B981",
-          info: "#3B82F6",
-          danger: "#EF4444",
-          warning: "#F59E0B",
-          backgroundPrimary: "#FFFFFF",
-          backgroundSecondary: "#F3F4F6",
-          textPrimary: "#111827",
-          textInverted: "#FFFFFF",
-        },
-        presets: {
-          dark: {
-            backgroundPrimary: "#111827",
-            backgroundSecondary: "#1F2937",
-            textPrimary: "#F9FAFB",
-          },
-        },
-      },
-    },
-  })
-);
-
-app.mount("#app");
+import {createApp} from 'vue'
+import {createRouter,createWebHistory} from 'vue-router'
+import App from './App.vue'
+import FeedView from './views/FeedView.vue'
+import {auth,restoreSession} from './api'
+import './styles.css'
+const router=createRouter({
+  history:createWebHistory(),
+  scrollBehavior:()=>({top:0}),
+  routes:[
+    {path:'/',redirect:'/feed'},
+    {path:'/feed',name:'feed',component:FeedView,meta:{title:'Лента'}},
+    {path:'/search',name:'search',component:()=>import('./views/SearchView.vue'),meta:{title:'Поиск'}},
+    {path:'/map',name:'map',component:()=>import('./views/MapView.vue'),meta:{title:'Карта'}},
+    {path:'/auth',name:'auth',component:()=>import('./views/AuthView.vue'),meta:{title:'Вход'}},
+    {path:'/profile/:id?',name:'profile',component:()=>import('./views/ProfileView.vue'),meta:{title:'Профиль'}},
+    {path:'/post/:id',name:'post',component:()=>import('./views/PostView.vue'),meta:{title:'Публикация'}},
+    {path:'/publish',name:'publish',component:()=>import('./views/PublishView.vue'),meta:{title:'Новая публикация',private:true}},
+    {path:'/post/:id/edit',name:'edit',component:()=>import('./views/PublishView.vue'),meta:{title:'Редактирование',private:true}},
+    {path:'/:pathMatch(.*)*',component:()=>import('./views/NotFoundView.vue'),meta:{title:'Страница не найдена'}},
+  ],
+})
+const sessionReady=restoreSession()
+router.beforeEach(async to=>{await sessionReady;if(to.meta.private&&!auth.user)return {name:'auth',query:{next:to.fullPath}};if(to.name==='auth'&&auth.user)return {name:'profile'}})
+router.afterEach(to=>{document.title=String(to.meta.title||'InstaMaps')+' · InstaMaps'})
+createApp(App).use(router).mount('#app')

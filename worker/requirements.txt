@@ -1,0 +1,5 @@
+celery[redis]==5.5.3
+confluent-kafka==2.10.1
+psycopg[binary]==3.2.9
+prometheus-client==0.22.1
+Pillow==11.3.0

@@ -1,0 +1,67 @@
+name: Rust + Vue + Kafka integration
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: instamaps-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate isolated development secrets
+        run: python3 infra/setup-env.py
+      - name: Validate Compose
+        run: docker compose --profile monitoring config --quiet
+      - name: Build and launch actual services
+        run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
+      - name: Worker domain tests
+        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline
+      - name: Backend, database, authorization, media, Kafka and Celery integration
+        run: python3 tests/integration_smoke.py
+      - name: Bounded concurrent HTTP smoke
+        run: python3 tests/load_smoke.py
+      - name: Prometheus health
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request, urllib.parse
+          for i in range(60):
+              try:
+                  with urllib.request.urlopen('http://127.0.0.1:9090/api/v1/targets', timeout=5) as r:
+                      targets=json.load(r)['data']['activeTargets']
+                  jobs={t['labels']['job'] for t in targets if t['health']=='up'}
+                  required={'api','publisher','dispatcher','worker','postgres','redis','kafka','prometheus'}
+                  def metric(expr):
+                      url='http://127.0.0.1:9090/api/v1/query?'+urllib.parse.urlencode({'query':expr})
+                      with urllib.request.urlopen(url,timeout=5) as r:
+                          items=json.load(r)['data']['result']
+                      return bool(items) and float(items[0]['value'][1]) > 0
+                  if required <= jobs and all(t['health']=='up' for t in targets) and all(metric(m) for m in ['pg_up','redis_up','kafka_brokers','instamaps_event_database_up','sum(instamaps_http_requests_total)','sum(instamaps_event_jobs{status="succeeded"})']):
+                      print('Prometheus scrape targets and actual sampled metrics healthy:', sorted(jobs)); break
+              except Exception: pass
+              time.sleep(2)
+          else: raise SystemExit('Monitoring targets did not become healthy')
+          PY
+      - name: Browser setup
+        run: |
+          python3 -m pip install --disable-pip-version-check playwright==1.58.2
+          python3 -m playwright install --with-deps chromium
+      - name: Real desktop and mobile UI
+        run: python3 tests/browser_smoke.py
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instamaps-browser-screenshots
+          path: tests/screenshots/
+          if-no-files-found: warn
+      - name: Compose logs
+        if: failure()
+        run: docker compose --profile monitoring logs --no-color --tail=120
+      - name: Cleanup CI-only resources
+        if: always()
+        run: docker compose --profile monitoring down -v --remove-orphans

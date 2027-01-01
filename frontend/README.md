@@ -1,45 +1,27 @@
-# frontend
+# InstaMaps frontend
 
-This template should help get you started developing with Vue 3 in Vite.
-
-## Recommended IDE Setup
-
-[VSCode](https://code.visualstudio.com/) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Type Support for `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+Vue 3, TypeScript, Vite, Vue Router и MapLibre. Лента, карта, поиск, профиль,
+вход/регистрация, управление публикациями и комментарии используют Rust API.
 
 ```sh
-npm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
+npm ci
 npm run dev
-```
-
-### Type-Check, Compile and Minify for Production
-
-```sh
 npm run build
 ```
 
-### Run Unit Tests with [Vitest](https://vitest.dev/)
+По умолчанию API вызывается с того же origin (`/api/v1`, `/media`); Vite
+проксирует его на localhost:8000. При необходимости можно задать
+`VITE_API_URL` (только для совместимого CORS). Для карты можно указать
+`VITE_MAP_STYLE_URL` на разрешённый MapLibre Style JSON. По умолчанию
+используется стандартная растровая подложка OpenStreetMap с атрибуцией.
+Для интенсивного публичного использования используйте собственный сервер тайлов
+или поставщика с подходящими условиями: https://operations.osmfoundation.org/policies/tiles/
 
-```sh
-npm run test:unit
-```
+Токен хранится только в пределах сеанса вкладки (sessionStorage), удаляется при
+выходе и при HTTP 401. Черновики и архивы используют авторизованный запрос медиа.
+Демо-данные не включаются в сборку. При ошибке сервера UI показывает сообщение и
+повтор запроса; не подменяет реальные данные статическими JSON.
 
-### Lint with [ESLint](https://eslint.org/)
-
-```sh
-npm run lint
-```
+При недоступной внешней подложке переключаемся на локальную координатную сетку
+с явной маркировкой, сохраняя выбор точек и список фотографий. Сетка не является
+картой реальных дорог или объектов.

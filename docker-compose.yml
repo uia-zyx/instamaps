@@ -1,175 +1,234 @@
+name: instamaps
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://instamaps:${POSTGRES_PASSWORD:?Run python infra/setup-env.py}@postgres:5432/instamaps
+  MEDIA_DIR: /data/media
+x-worker-env: &worker-env
+  <<: *app-env
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_TOPIC: instamaps.events.v1
+  CELERY_BROKER_URL: redis://redis:6379/0
+x-worker-service: &worker-service
+  build: ./worker
+  environment: *worker-env
+  restart: unless-stopped
+  stop_grace_period: 45s
+  depends_on:
+    backend:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    kafka-init:
+      condition: service_completed_successfully
+  networks: [private]
+  read_only: true
+  tmpfs: [/tmp]
+
 services:
-
-  # nn-api:
-  #   build:
-  #     context: ./backend/instamap-nn-api
-  #     dockerfile: Dockerfile
-  #   ports:
-  #     - "5000:5000"
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices:
-  #           - driver: nvidia
-  #             count: 1
-  #             capabilities: [gpu]
-  #   environment:
-  #     - NVIDIA_VISIBLE_DEVICES=all
-  #   volumes:
-  #     - ./backend/instamap-nn-api:/app
-
-
   postgres:
-    build:
-      context: ./backend
-      dockerfile: postgresql.Dockerfile
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    image: postgis/postgis:16-3.5
     environment:
-      - POSTGRES_USER=instamaps
-      - POSTGRES_PASSWORD=instamaps
-      - POSTGRES_DB=instamaps
-      - PGDATA=/var/lib/postgresql/data/pgdata
+      POSTGRES_USER: instamaps
+      POSTGRES_DB: instamaps
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python infra/setup-env.py}
+      PG_MONITOR_PASSWORD: ${PG_MONITOR_PASSWORD:?Run python infra/setup-env.py}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_v3_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-monitor.sh:/docker-entrypoint-initdb.d/10-monitor.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U instamaps"]
+      test: [CMD-SHELL, 'pg_isready -U instamaps -d instamaps']
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    restart: unless-stopped
+    networks: [private]
+  redis:
+    image: redis:7.4.4-alpine
+    command: [redis-server, --appendonly, 'yes', --appendfsync, everysec, --maxmemory-policy, noeviction]
+    volumes: [redis_v3_data:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
       interval: 5s
-      timeout: 5s
-      retries: 5
-    networks:
-      - app-network
-
-  minio:
-    image: minio/minio:latest
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [private]
+  kafka:
+    image: apache/kafka:3.9.1
     environment:
-      - MINIO_ROOT_USER=instamap_admin
-      - MINIO_ROOT_PASSWORD=strong_password_123
-    command: server /data --console-address ":9001"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_RETENTION_BYTES: 268435456
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes: [kafka_v3_data:/var/lib/kafka/data]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null']
       interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - app-network
-
-  # minio-init:
-  #   image: minio/mc:latest
-  #   container_name: minio-init
-  #   depends_on:
-  #     minio:
-  #       condition: service_healthy
-  #   entrypoint: >
-  #     /bin/sh -c "
-  #       sleep 5;
-  #       mc config host add myminio http://minio:9000 instamap_admin strong_password_123;
-  #       mc mb myminio/images --ignore-existing;
-  #       mc anonymous set public myminio/images;
-  #     "
-  #   networks:
-  #     - app-network
-
-
-  # web:
-  #   image: nginx:latest
-  #   container_name: html_site
-  #   ports:
-  #     - "80:80"
-  #   volumes:
-  #     - ./html:/usr/share/nginx/html:ro
-  #   restart: always
-
-  image-service:
-    build:
-      context: ./backend/image-service
-      dockerfile: Dockerfile
-    ports:
-
-      - "8001:8001"
-    environment:
-      - MINIO_HOST=minio
-      - MINIO_PORT=9000
-      - MINIO_ACCESS_KEY=instamap_admin
-      - MINIO_SECRET_KEY=strong_password_123
-      - MINIO_BUCKET_NAME=images
-
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+    networks: [private]
+  kafka-init:
+    image: apache/kafka:3.9.1
+    entrypoint: [/opt/kafka/bin/kafka-topics.sh]
+    command: [--bootstrap-server, kafka:9092, --create, --if-not-exists, --topic, instamaps.events.v1, --partitions, '3', --replication-factor, '1']
     depends_on:
-      minio:
+      kafka:
+        condition: service_healthy
+    restart: 'no'
+    networks: [private]
+  backend:
+    build: ./backend/rust-api
+    environment:
+      <<: *app-env
+      JWT_SECRET: ${JWT_SECRET:?Run python infra/setup-env.py}
+      RUST_LOG: ${RUST_LOG:-info}
+      PORT: 8000
+    volumes: [media_v3_data:/data/media]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
-      interval: 30s
+      test: [CMD, curl, -fsS, http://127.0.0.1:8000/health/ready]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks: [private]
+  publisher:
+    <<: *worker-service
+    command: [python, -m, publisher]
+    healthcheck:
+      test: [CMD, python, -m, health, '9100', '45']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  dispatcher:
+    <<: *worker-service
+    command: [python, -m, dispatcher]
+    healthcheck:
+      test: [CMD, python, -m, health, '9101', '45']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  worker:
+    <<: *worker-service
+    command: [celery, -A, jobs:app, worker, --loglevel=INFO, --pool=threads, '--concurrency=${CELERY_CONCURRENCY:-2}', '--hostname=celery@%h']
+    volumes: [media_v3_data:/data/media:ro]
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A jobs:app inspect ping --destination celery@$$(hostname) --timeout=5 | grep -q pong']
+      interval: 20s
       timeout: 10s
-      retries: 3
+      retries: 6
+      start_period: 20s
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_MAP_STYLE_URL: ${VITE_MAP_STYLE_URL:-}
+    ports: ['127.0.0.1:${APP_PORT:-8080}:80']
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/health/ready]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    networks: [private]
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    profiles: [monitoring]
+    environment:
+      DATA_SOURCE_NAME: postgresql://instamaps_monitor:${PG_MONITOR_PASSWORD:?Run python infra/setup-env.py}@postgres:5432/instamaps?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [private]
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.69.0
+    profiles: [monitoring]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_EXPORTER_CHECK_SINGLE_KEYS: db0=instamaps
+      REDIS_EXPORTER_DISABLE_EXPORTING_KEY_VALUES: 'true'
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [private]
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    profiles: [monitoring]
+    command: [--kafka.server=kafka:9092, --kafka.version=2.8.0]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [private]
+  prometheus:
+    image: prom/prometheus:v3.3.0
+    profiles: [monitoring]
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=7d, --storage.tsdb.retention.size=1GB]
     volumes:
-      - ./backend/image-service:/app
-    networks:
-      - app-network
-
-  # backend:
-  #   build:
-  #     context: ./backend/instamap-core-api
-  #     dockerfile: Dockerfile
-  #   ports:
-  #     - "8000:8000"
-  #   environment:
-  #     - PGHOST=postgres
-  #     - PGUSER=instamaps
-  #     - PGPASSWORD=instamaps
-  #     - POSTGRES_SERVER=postgres
-  #     - POSTGRES_USER=instamaps
-  #     - POSTGRES_PASSWORD=instamaps
-  #     - POSTGRES_DB=instamaps
-  #     - DATABASE_URL=postgresql://instamaps:instamaps@postgres:5432/instamaps
-  #     - SECRET_KEY=your-super-secret-key-here
-  #     - IMAGE_SERVICE_URL=http://image-service:8001
-  #     - MINIO_URL=http://minio:9000
-  #     - MINIO_ACCESS_KEY=instamap_admin
-  #     - MINIO_SECRET_KEY=strong_password_123
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     image-service:
-  #       condition: service_healthy
-  #   healthcheck:
-  #     test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-  #     interval: 30s
-  #     timeout: 10s
-  #     retries: 3
-  #     start_period: 40s
-  #   restart: unless-stopped
-  #   volumes:
-  #     - ./backend/instamap-core-api:/app
-  #   networks:
-  #     - app-network
-
-volumes:
-  postgres_data:
-    driver: local
-  minio_data:
-    driver: local
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_v3_data:/prometheus
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-9090}:9090']
+    restart: unless-stopped
+    networks: [private]
+  grafana:
+    image: grafana/grafana:11.6.1
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run python infra/setup-env.py}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_v3_data:/var/lib/grafana
+    ports: ['127.0.0.1:${GRAFANA_PORT:-3000}:3000']
+    depends_on:
+      prometheus:
+        condition: service_started
+    restart: unless-stopped
+    networks: [private]
 
 networks:
-  app-network:
+  private:
     driver: bridge
-=======
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    restart: unless-stopped
-    volumes:
-      - ./backend/instamap-core-api:/app
 
 volumes:
-  postgres_data:
-    driver: local
->>>>>>> f294ea4ff24c0512420077c7d656bb0fc9f966b2
+  postgres_v3_data:
+  redis_v3_data:
+  kafka_v3_data:
+  media_v3_data:
+  prometheus_v3_data:
+  grafana_v3_data:

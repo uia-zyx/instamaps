@@ -1,172 +1,37 @@
-<template>
-  <main class="auth-body">
-    <section class="auth-container">
-      <AuthTabs v-model="activeTab" />
-      <LoginForm
-        v-if="activeTab === 'login'"
-        @submit="handleLogin"
-        @switch="activeTab = 'register'"
-      />
-      <RegisterForm
-        v-if="activeTab === 'register'"
-        @submit="handleRegister"
-        @switch="activeTab = 'login'"
-      />
-    </section>
-  </main>
-</template>
-
 <script setup lang="ts">
-import { ref } from "vue";
-import { useAuthStore } from "../stores/auth";
-import { useRouter } from "vue-router";
-import AuthTabs from "../components/auth/AuthTabs.vue";
-import LoginForm from "../components/auth/LoginForm.vue";
-import RegisterForm from "../components/auth/RegisterForm.vue";
-
-const activeTab = ref<"login" | "register">("login");
-const authStore = useAuthStore();
-const router = useRouter();
-
-async function handleLogin({ email, password }: { email: string; password: string }) {
-  try {
-    if (await authStore.login(email, password)) {
-      router.push("/");
-    }
-  } catch {
-    // Error handled in LoginForm
-  }
-}
-
-async function handleRegister({
-  username,
-  email,
-  password,
-  confirmPassword,
-}: {
-  username: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-}) {
-  try {
-    if (password !== confirmPassword) {
-      return;
-    }
-    if (await authStore.register(username, email, password)) {
-      router.push("/");
-    }
-  } catch {
-    // Error handled in RegisterForm
-  }
+import {ref} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {authenticate,errorText} from '../api'
+import Icon from '../components/Icon.vue'
+const route=useRoute(),router=useRouter()
+const mode=ref<'login'|'register'>('login'),email=ref(''),username=ref(''),password=ref(''),confirm=ref(''),busy=ref(false),error=ref('')
+function change(value:'login'|'register'){mode.value=value;error.value=''}
+async function submit(){
+ error.value=''
+ if(mode.value==='register'&&password.value!==confirm.value){error.value='Пароли не совпадают';return}
+ busy.value=true
+ try{
+  await authenticate(mode.value,{email:email.value.trim(),password:password.value,username:mode.value==='register'?username.value.trim():undefined})
+  const next=route.query.next
+  await router.replace(typeof next==='string'&&next.startsWith('/')&&!next.startsWith('//')&&next!=='/auth'?next:'/profile')
+ }catch(e){error.value=errorText(e)}
+ finally{busy.value=false}
 }
 </script>
-
-<style scoped>
-.auth-body {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 24px;
-  flex-direction: column;
-  height: 100%;
-}
-
-.auth-container {
-  border-radius: 12px;
-  padding: 20px 12px 16px 12px;
-  box-shadow: 0 4px 20px rgba(79, 70, 229, 0.1), 0 1.5px 8px rgba(0, 0, 0, 0.06);
-  max-width: 360px;
-  width: 100%;
-  background: var(--white-transparent);
-  backdrop-filter: blur(12px);
-  border: 1.5px solid var(--border-color);
-  transition: box-shadow 0.2s, border 0.2s;
- 
-}
-.auth-container:hover {
-  box-shadow: 0 8px 32px rgba(79, 70, 229, 0.16), 0 2px 12px rgba(0, 0, 0, 0.1);
-  border: 1.5px solid var(--accent-color);
-}
-
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  margin-top: 18px;
-  animation: fade-in 0.5s;
-}
-.auth-form h2 {
-  font-size: 2rem;
-  color: var(--primary-color);
-  text-align: center;
-  margin-bottom: 10px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-.auth-button {
-  background: linear-gradient(90deg, var(--accent-color), var(--accent-hover));
-  color: #fff;
-  border-radius: 8px;
-  font-size: 1.1rem;
-  font-weight: 600;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.1);
-  transition: background 0.2s, box-shadow 0.2s, transform 0.15s;
-  margin-top: 8px;
-}
-.auth-button:active {
-  transform: scale(0.98);
-}
-.auth-button:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-.form-switch {
-  font-size: 0.98rem;
-  color: #6b7280;
-  text-align: center;
-  margin-top: 8px;
-}
-.form-switch a {
-  color: var(--accent-color);
-  font-weight: 600;
-  margin-left: 4px;
-  transition: color 0.2s;
-}
-.form-switch a:hover {
-  color: var(--accent-hover);
-  text-decoration: underline;
-}
-
-.va-input {
-  border-radius: 8px;
-  background: #f3f4f6;
-  box-shadow: 0 1px 4px rgba(79, 70, 229, 0.04);
-  transition: box-shadow 0.2s, border 0.2s;
-}
-.va-input:focus-within {
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.1);
-  border-color: var(--accent-color);
-}
-
-@media (max-width: 600px) {
-  .auth-container {
-    padding: 10px 2px;
-    border-radius: 8px;
-  }
-  .auth-form h2 {
-    font-size: 1.3rem;
-  }
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-</style>
+<template>
+ <section class="auth-page">
+  <div class="auth-art"><span class="auth-mark"><img src="/icon.svg" width="65" height="65" alt=""></span><div><p class="overline">InstaMaps</p><h1>У каждого места<br>есть история.</h1><p>Сохраняйте впечатления, находите новые маршруты и делитесь кадрами с миром.</p></div><div class="auth-contours" aria-hidden="true"></div></div>
+  <div class="auth-form-panel"><div class="auth-tabs" role="group" aria-label="Вариант входа"><button :class="{active:mode==='login'}" @click="change('login')">Вход</button><button :class="{active:mode==='register'}" @click="change('register')">Регистрация</button></div>
+   <h2>{{mode==='login'?'С возвращением!':'Создайте аккаунт'}}</h2><p class="muted">{{mode==='login'?'Войдите, чтобы сохранять и публиковать фотографии.':'Расскажите собственную историю.'}}</p>
+   <form class="form-stack" @submit.prevent="submit">
+    <label v-if="mode==='register'">Имя пользователя<input v-model="username" required minlength="2" maxlength="64" autocomplete="username" placeholder="Ваше имя"></label>
+    <label>Эл. почта<input v-model="email" type="email" required maxlength="254" autocomplete="email" placeholder="name@example.com"></label>
+    <label>Пароль<input v-model="password" type="password" required :minlength="mode==='register'?8:1" maxlength="128" :autocomplete="mode==='register'?'new-password':'current-password'" placeholder="Введите пароль"></label>
+    <label v-if="mode==='register'">Повторите пароль<input v-model="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="Повторите пароль"></label>
+    <p v-if="error" class="inline-error" role="alert">{{error}}</p>
+    <button class="button primary wide" :disabled="busy">{{busy?'Подождите…':mode==='login'?'Войти':'Зарегистрироваться'}} <Icon name="arrow" :size="18"/></button>
+   </form>
+   <RouterLink class="inline-link auth-back" to="/feed"><Icon name="back" :size="17"/>Продолжить без аккаунта</RouterLink>
+  </div>
+ </section>
+</template>

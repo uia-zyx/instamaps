@@ -1,95 +1,54 @@
-<template>
-  <div class="app-layout" :class="{ dark: themeStore.isDarkMode }">
-    <AppHeader />
-    <main class="flex flex-col min-h-screen">
-      <RouterView v-slot="{ Component }">
-        <Transition name="fade" mode="out-in">
-          <Suspense v-if="Component">
-            <template #default>
-              <div class="page-content">
-                <component :is="Component" />
-              </div>
-            </template>
-            <template #fallback>
-              <div class="loading-container">
-                <va-progress-circle indeterminate color="primary" />
-              </div>
-            </template>
-          </Suspense>
-        </Transition>
-      </RouterView>
-    </main>
-    <AppFooter />
-    <MobileNavigation />
-  </div>
-</template>
-
 <script setup lang="ts">
-import { onMounted, watch } from "vue";
-import { useAuthStore } from "./stores/auth";
-import { usePostStore } from "./stores/post";
-import { useThemeStore } from "./stores/theme";
-import { useRoute } from "vue-router";
-import { VaProgressCircle } from "vuestic-ui";
-import AppHeader from "./components/AppHeader.vue";
-import AppFooter from "./components/AppFooter.vue";
-import MobileNavigation from "./components/header/MobileNavigation.vue";
-
-const themeStore = useThemeStore();
-const authStore = useAuthStore();
-const postStore = usePostStore();
-const route = useRoute();
-authStore.getCurrentUser();
-// Загружаем данные при старте приложения
-onMounted(async () => {});
-
-// Следим за изменениями маршрута для обновления заголовка страницы
-watch(
-  () => route.path,
-  () => {
-    const routeName = route.name ? String(route.name) : "";
-    document.title = routeName ? `${routeName} | PhotoStream` : "PhotoStream";
-  },
-  { immediate: true }
-);
+import {computed,ref,watch} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {auth,logout} from './api'
+import Icon from './components/Icon.vue'
+import Avatar from './components/Avatar.vue'
+const route=useRoute(),router=useRouter()
+const dark=ref(localStorage.getItem('instamaps.theme')==='dark'||(!localStorage.getItem('instamaps.theme')&&matchMedia('(prefers-color-scheme: dark)').matches))
+watch(dark,value=>{document.documentElement.dataset.theme=value?'dark':'light';localStorage.setItem('instamaps.theme',value?'dark':'light')},{immediate:true})
+const nav=[
+ {name:'feed',label:'Лента',icon:'home'},
+ {name:'search',label:'Поиск',icon:'search'},
+ {name:'map',label:'Карта',icon:'map'},
+ {name:'profile',label:'Профиль',icon:'user'},
+]
+const search=ref('')
+watch(()=>route.query.q,q=>{search.value=typeof q==='string'?q:''},{immediate:true})
+const submitSearch=()=>router.push({name:'search',query:{q:search.value.trim()||undefined}})
+const title=computed(()=>String(route.meta.title||'InstaMaps'))
+function signOut(){logout();router.push({name:'feed'})}
 </script>
-
-<style lang="scss">
-@import "./assets/styles.scss";
-
-.app-layout {
-  min-height: 100vh;
-  background: var(--va-background);
-  color: var(--va-text-primary);
-}
-
-.page-content {
-  height: auto;
-  min-height: calc(100vh - var(--header-height) - var(--footer-height));
-  padding: var(--content-padding);
-}
-
-.loading-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: calc(100vh - var(--header-height) - var(--footer-height));
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-
-/* Мобильная адаптация */
-@media (max-width: 768px) {
-  .app-layout {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-}
-</style>
+<template>
+ <div class="shell">
+  <a class="skip-link" href="#content">Перейти к содержимому</a>
+  <aside class="sidebar">
+   <RouterLink class="brand" to="/feed"><img src="/icon.svg" width="42" height="42" alt=""><span>Insta<span class="brand-accent">Maps</span><small>Места. Люди. Истории.</small></span></RouterLink>
+   <div class="nav-group">
+    <span class="overline nav-label">Обзор</span>
+    <RouterLink v-for="item in nav" :key="item.name" :to="{name:item.name}" class="nav-item" :class="{active:route.name===item.name}" :aria-current="route.name===item.name?'page':undefined"><Icon :name="item.icon"/>{{item.label}}</RouterLink>
+   </div>
+   <RouterLink :to="{name:'publish'}" class="button primary publish-nav"><Icon name="plus"/>Новая публикация</RouterLink>
+   <div class="side-spacer"></div>
+   <div class="side-foot">
+    <button class="nav-item theme-button" :title="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark"><Icon :name="dark?'sun':'moon'"/>{{dark?'Светлая тема':'Тёмная тема'}}</button>
+    <div v-if="auth.user" class="sidebar-account"><RouterLink :to="{name:'profile'}" class="author"><Avatar :name="auth.user.username" :url="auth.user.avatar_url"/><span><strong>{{auth.user.username}}</strong><small>Мой профиль</small></span></RouterLink><button class="icon-btn" title="Выйти" aria-label="Выйти" @click="signOut"><Icon name="logout" :size="19"/></button></div>
+    <RouterLink v-else to="/auth" class="button secondary login-nav"><Icon name="user" :size="19"/>Войти</RouterLink>
+   </div>
+  </aside>
+  <div class="workspace">
+   <header class="topbar">
+    <RouterLink class="mobile-brand" to="/feed"><img src="/icon.svg" width="34" height="34" alt=""><b>InstaMaps</b></RouterLink>
+    <span class="topbar-title">{{title}}</span>
+    <form class="global-search" role="search" @submit.prevent="submitSearch"><Icon name="search" :size="20"/><input v-model="search" aria-label="Поиск фотографий" placeholder="Поиск фотографий и мест…" maxlength="120"><button v-if="search" type="submit" class="icon-btn" aria-label="Найти"><Icon name="arrow" :size="19"/></button></form>
+    <div class="header-end"><button class="icon-btn mobile-theme" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark"><Icon :name="dark?'sun':'moon'"/></button><RouterLink v-if="auth.user" to="/profile" class="top-avatar" aria-label="Мой профиль"><Avatar :name="auth.user.username" :url="auth.user.avatar_url" :size="37"/></RouterLink><RouterLink v-else class="top-login" to="/auth">Войти <Icon name="arrow" :size="17"/></RouterLink></div>
+   </header>
+   <main class="main-content" id="content" tabindex="-1"><RouterView/></main>
+  </div>
+  <nav class="mobile-nav" aria-label="Навигация">
+   <RouterLink v-for="item in nav.slice(0,3)" :key="item.name" :to="{name:item.name}" :class="{active:route.name===item.name}"><Icon :name="item.icon"/><small>{{item.label}}</small></RouterLink>
+   <RouterLink :to="{name:'publish'}" :class="{active:route.name==='publish'}"><Icon name="plus"/><small>Добавить</small></RouterLink>
+   <RouterLink :to="{name:'profile'}" :class="{active:route.name==='profile'}"><Icon name="user"/><small>Профиль</small></RouterLink>
+  </nav>
+ </div>
+</template>

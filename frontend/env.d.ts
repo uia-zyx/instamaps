@@ -1,9 +1,5 @@
 /// <reference types="vite/client" />
 interface ImportMetaEnv {
-    readonly BACKEND_API_URL: string
-    readonly BACKEND_IMAGE_API_URL: string
-  }
-  
-  interface ImportMeta {
-    readonly env: ImportMetaEnv
-  }
+  readonly VITE_API_URL?: string
+  readonly VITE_MAP_STYLE_URL?: string
+}

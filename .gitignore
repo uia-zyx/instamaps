@@ -1,41 +1,47 @@
 merged.md
 scriptGenerate.js
 
+# Rust
+/target/
+**/target/
+
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
-.env
+.venv/
 venv/
 ENV/
 .pytest_cache/
 .coverage
 htmlcov/
 
-# MinIO
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+!frontend/.env.development
+!frontend/.env.production
+
+# Persistent media and local data
 .minio.sys/
 minio_data/
-
-# Media files
 media/
 uploads/
 static/
 
-# IDE
+# IDE and runtime logs
 .idea/
 .vscode/
 *.swp
 *.swo
-
-# Logs
 *.log
 logs/
-
-# Docker
 .docker/
 
-# Node
+# Node and browser tests
 node_modules/
 dist/
 .DS_Store
+/test-results/
+/tests/screenshots/

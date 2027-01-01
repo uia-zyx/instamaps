@@ -1,66 +1,24 @@
-<template>
-  <main class="container">
-    <section class="search-section">
-      <SearchBar v-model="searchQuery" @search="handleSearch" @update:sort="handleSort" />
-      <FilterTags v-model="selectedTags" :tags="availableTags" />
-    </section>
-    <SearchResults :posts="postStore.posts" :query="searchQuery" :selected-tags="selectedTags" />
-  </main>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
-import { usePostStore } from "../stores/post";
-import SearchBar from "../components/search/SearchBar.vue";
-import FilterTags from "../components/search/FilterTags.vue";
-import SearchResults from "../components/search/SearchResults.vue";
-
-const postStore = usePostStore();
-const searchQuery = ref("");
-const selectedTags = ref<string[]>([]);
-const sortBy = ref<"date" | "popular">("date");
-
-// Загружаем посты при монтировании компонента
-onMounted(async () => {
-  if (!postStore.posts.length) {
-    await postStore.fetchPosts();
-  }
-});
-
-// Получаем уникальные теги из всех постов
-const availableTags = computed(() => {
-  const tagsSet = new Set<string>();
-  postStore.posts.forEach((post) => {
-    post.tags?.forEach((tag) => tagsSet.add(tag));
-  });
-  return Array.from(tagsSet);
-});
-
-const handleSearch = () => {
-  // Дополнительная логика поиска, если нужна
-};
-
-const handleSort = (value: "date" | "popular") => {
-  sortBy.value = value;
-};
+import {computed,ref,watch} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {usePosts} from '../usePosts'
+import PostCard from '../components/PostCard.vue'
+import StatePanel from '../components/StatePanel.vue'
+import Icon from '../components/Icon.vue'
+const route=useRoute(),router=useRouter()
+const q=ref(''),query=computed(()=>typeof route.query.q==='string'?route.query.q:'')
+const {posts,loading,error,total,hasMore,load,update,more,retry}=usePosts()
+watch(query,v=>{q.value=v;load({title:v})},{immediate:true})
+function submit(){router.push({name:'search',query:{q:q.value.trim()||undefined}})}
 </script>
-
-<style scoped lang="scss">
-.container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px;
-  width: 100%;
-}
-
-.search-section {
-  margin-bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-
-  @media (max-width: 768px) {
-    gap: 12px;
-  }
-}
-</style>
+<template>
+ <section class="page-section">
+  <div class="page-heading"><p class="overline">Исследуй</p><h1>Найти вдохновение<span class="accent">.</span></h1><p class="lead">Поиск по названию, описанию, месту и тегам.</p></div>
+  <form class="search-panel" role="search" @submit.prevent="submit"><Icon name="search" :size="24"/><input v-model="q" placeholder="Например, горы или Петербург" aria-label="Поисковый запрос" maxlength="120"><button class="button primary" type="submit">Найти</button></form>
+  <div class="section-header"><h2>{{query?'Результаты поиска':'Все фотографии'}}</h2><span v-if="!loading&&!error" class="muted small">Найдено: {{total}}</span></div>
+  <StatePanel :loading="loading&&!posts.length" :empty="!error&&!loading&&!posts.length" :error="error&&!posts.length?error:undefined" title="Ничего не найдено" description="Попробуйте другой запрос." @retry="retry"/>
+  <div class="post-grid search-grid"><PostCard v-for="post in posts" :key="post.id" :post="post" @updated="update"/></div>
+  <p v-if="error&&posts.length" class="inline-error">{{error}}</p>
+  <div v-if="hasMore" class="load-more"><button class="button secondary" :disabled="loading" @click="more">{{loading?'Загрузка…':'Показать ещё'}}</button></div>
+ </section>
+</template>
