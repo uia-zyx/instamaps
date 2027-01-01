@@ -51,7 +51,7 @@ For Kubernetes deployment (external managed DB/broker/cache or optional local ki
 
 ## Distributed traces (opt-in, local monitoring profile)
 
-The `monitoring` profile includes pinned OpenTelemetry Collector Contrib 0.124.1 and Grafana Tempo 2.7.2. The normal stack and monitoring stack both keep the application SDK exporters **disabled unless `OTEL_TRACES_ENABLED=1` is explicit**. To enable them for local diagnosis, run from the repository root:
+The `monitoring` profile includes pinned OpenTelemetry Collector Contrib 0.126.0 and Grafana Tempo 2.7.2. The normal stack and monitoring stack both keep the application SDK exporters **disabled unless `OTEL_TRACES_ENABLED=1` is explicit**. To enable them for local diagnosis, run from the repository root:
 
 ```sh
 OTEL_TRACES_ENABLED=1 docker compose --profile monitoring up -d --build --wait --wait-timeout 240

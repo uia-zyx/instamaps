@@ -1,24 +1,53 @@
-# InstaMaps
+<p align="center">
+  <img src="docs/brand/hero.svg" width="100%" alt="InstaMaps — у каждого места есть история"/>
+</p>
 
-**Фотографии, места и истории на одной карте.**
+<h1 align="center">InstaMaps</h1>
+<p align="center"><strong>Фотографии, места и истории на одной карте.</strong></p>
+<p align="center">
+  A photo-first social platform with an interactive map, real-time messaging and personal galleries.
+</p>
 
-InstaMaps — фотосообщество с геопривязкой: публикуйте фотографии, исследуйте ленту и карту, находите публикации по тексту и тегам, общайтесь и управляйте профилем.
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-Axum-CE422B?logo=rust&logoColor=white"/>
+  <img alt="Vue 3" src="https://img.shields.io/badge/Vue_3-TypeScript-42b883?logo=vuedotjs&logoColor=white"/>
+  <img alt="PostGIS" src="https://img.shields.io/badge/PostgreSQL-PostGIS-336791?logo=postgresql&logoColor=white"/>
+  <img alt="Kafka" src="https://img.shields.io/badge/Kafka-events-252525?logo=apachekafka"/>
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white"/>
+  <img alt="Kubernetes" src="https://img.shields.io/badge/Kubernetes-Helm-326CE5?logo=kubernetes&logoColor=white"/>
+</p>
 
-![Rust](https://img.shields.io/badge/backend-Rust-CE422B?logo=rust&logoColor=white) ![Vue](https://img.shields.io/badge/frontend-Vue_3-42b883?logo=vuedotjs&logoColor=white) ![PostGIS](https://img.shields.io/badge/data-PostGIS-336791?logo=postgresql&logoColor=white) ![Kafka](https://img.shields.io/badge/events-Kafka-222?logo=apachekafka) ![Celery](https://img.shields.io/badge/tasks-Celery-37814a?logo=celery&logoColor=white)
+<p align="center">
+  <a href="#быстрый-запуск">Быстрый запуск</a> ·
+  <a href="#интерфейс">Интерфейс</a> ·
+  <a href="#архитектура">Архитектура</a> ·
+  <a href="docs/screenshots/README.md">Галерея</a> ·
+  <a href="https://github.com/uia-zyx/instamaps/actions">CI</a>
+</p>
 
 ## Интерфейс
+
+Фотографии на первом плане, карта с превью мест, адаптивная лента и полноценные личные беседы. Единая визуальная система с элементами Liquid Glass.
 
 <p align="center">
   <img src="docs/screenshots/desktop-feed.webp" alt="Лента InstaMaps на компьютере" width="72%"/>
   <img src="docs/screenshots/mobile-feed.webp" alt="Лента InstaMaps на телефоне" width="23%"/>
 </p>
 
+| Карта мест | Профиль и галерея |
+| :---: | :---: |
+| <img src="docs/screenshots/desktop-map.webp" alt="Карта фотографий" width="100%"/> | <img src="docs/screenshots/desktop-profile.webp" alt="Профиль с картой и галереей" width="100%"/> |
+
 <p align="center">
-  <img src="docs/screenshots/desktop-messenger.webp" alt="Реальный мессенджер InstaMaps" width="72%"/>
+  <img src="docs/screenshots/desktop-messenger.webp" alt="Мессенджер InstaMaps" width="72%"/>
   <img src="docs/screenshots/mobile-messenger.webp" alt="Мобильные сообщения" width="23%"/>
 </p>
 
-[Галерея всех 17 экранов](docs/screenshots/README.md) · Снимки реального интерфейса из зелёного CI, с синтетическими тестовыми данными.
+<p align="center">
+  <a href="docs/screenshots/README.md"><strong>Все 17 экранов: лента, карта, профиль, поиск, публикации и чат →</strong></a>
+</p>
+
+Скриншоты реального приложения из [успешного Docker/Chromium CI](https://github.com/uia-zyx/instamaps/actions/runs/53125576337). Данные и фотографии-иллюстрации тестовые; сетка карты используется в офлайн-проверке без внешних картографических запросов.
 
 ## Возможности
 
@@ -66,19 +95,28 @@ docker compose --profile monitoring up -d --build --wait
 
 ```mermaid
 flowchart LR
-  V[Vue / MapLibre] --> N[Nginx]
-  N --> A[Rust API / Axum]
-  A --> P[(PostGIS)]
-  A --> M[(Media)]
-  P --> O[Outbox]
-  O --> K[Kafka]
-  K --> D[Dispatcher]
-  D --> R[(Redis)]
-  R --> C[Celery]
+  U["Браузер · Vue / MapLibre"] --> N["Nginx · gateway"]
+  N -->|"REST / WebSocket"| A["Rust · Axum"]
+  A --> P[("PostgreSQL / PostGIS")]
+  A --> M[("Media storage")]
+  A --> RC[("Redis · feed cache")]
+  P --> O["Transactional outbox"]
+  O --> PUB["Publisher"]
+  PUB --> K["Kafka"]
+  K --> D["Dispatcher"]
+  D --> RB[("Redis · task broker")]
+  RB --> C["Celery"]
   C --> P
   C --> M
-  A -. metrics .-> S[Prometheus / Grafana]
+  A -. metrics .-> S["Prometheus"]
   C -. metrics .-> S
+  A -. OTLP .-> T["OTel Collector"]
+  PUB -. OTLP .-> T
+  D -. OTLP .-> T
+  C -. OTLP .-> T
+  T --> TT["Tempo"]
+  S --> G["Grafana"]
+  TT --> G
 ```
 
 [Подробная архитектура](docs/architecture.md) · [Социальная платформа](docs/modern-platform.md) · [Кэш](docs/cache.md) · [Миграция старой версии](docs/legacy-migration.md) · [Helm chart](deploy/helm/instamaps)

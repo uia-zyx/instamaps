@@ -21,8 +21,9 @@ def check():
         assert env['OTEL_SERVICE_NAME']=='instamaps-'+('api' if component=='backend' else component)
     for component in ('otel-collector','tempo','tempo-init'):
         assert 'monitoring' in services[component]['profiles']
-    assert services['otel-collector']['image']=='otel/opentelemetry-collector-contrib:0.124.1'
-    assert services['tempo']['image']=='grafana/tempo:2.7.2'
+    assert services['otel-collector']['image']=='otel/opentelemetry-collector-contrib:0.126.0@sha256:973747f78266a8ffec428417727e6b704559e9a30e4be8c1cca2899facd68689'
+    assert services['tempo-init']['image']==services['tempo']['image']
+    assert services['tempo']['image']=='grafana/tempo:2.7.2@sha256:4b0277a9b572a4b1fa43b01468e58911ec214dd69d033f2cd476596d14de9fe3'
     assert 'ports' not in services['otel-collector'] and 'ports' not in services['tempo-init']
     assert services['tempo']['ports']==['127.0.0.1:${TEMPO_PORT:-3200}:3200']
     assert services['tempo']['mem_limit'] and services['otel-collector']['mem_limit']

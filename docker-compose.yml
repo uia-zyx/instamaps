@@ -233,7 +233,7 @@ services:
     restart: unless-stopped
     networks: [private]
   tempo-init:
-    image: grafana/tempo:2.7.2
+    image: grafana/tempo:2.7.2@sha256:4b0277a9b572a4b1fa43b01468e58911ec214dd69d033f2cd476596d14de9fe3
     profiles: [monitoring]
     user: '0:0'
     entrypoint: [chown, '10001:10001', /var/tempo]
@@ -244,7 +244,7 @@ services:
     restart: 'no'
     networks: [private]
   tempo:
-    image: grafana/tempo:2.7.2
+    image: grafana/tempo:2.7.2@sha256:4b0277a9b572a4b1fa43b01468e58911ec214dd69d033f2cd476596d14de9fe3
     profiles: [monitoring]
     user: '10001:10001'
     command: ['-config.file=/etc/tempo.yml', '-target=all']
@@ -263,7 +263,7 @@ services:
     restart: unless-stopped
     networks: [private]
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.124.1
+    image: otel/opentelemetry-collector-contrib:0.126.0@sha256:973747f78266a8ffec428417727e6b704559e9a30e4be8c1cca2899facd68689
     profiles: [monitoring]
     command: ['--config=/etc/otelcol-contrib/config.yml']
     volumes:

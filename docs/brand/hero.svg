@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="540" viewBox="0 0 1440 540" role="img" aria-labelledby="title description">
+  <title id="title">InstaMaps — фотографии, места и истории</title>
+  <desc id="description">Фирменная иллюстрация: яркий знак камеры на карте, цветные маркеры и горное озеро. Не скриншот приложения.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#131220"/><stop offset="1" stop-color="#080c13"/></linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff70b3"/><stop offset=".50" stop-color="#9d70ff"/><stop offset="1" stop-color="#62d9eb"/></linearGradient>
+    <linearGradient id="map" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#263847"/><stop offset="1" stop-color="#172432"/></linearGradient>
+    <linearGradient id="photo" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9ccace"/><stop offset=".53" stop-color="#f4d9b8"/><stop offset="1" stop-color="#5a9994"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#a265ff" stop-opacity=".44"/><stop offset="1" stop-color="#a265ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="cyan"><stop stop-color="#56c9d5" stop-opacity=".28"/><stop offset="1" stop-color="#56c9d5" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse"><path d="M56 0H0V56" fill="none" stroke="#92bbcf" stroke-opacity=".15" stroke-width="1"/></pattern>
+    <clipPath id="mapClip"><rect x="756" y="58" width="621" height="424" rx="32"/></clipPath>
+    <clipPath id="photoClip"><rect x="919" y="174" width="321" height="200" rx="18"/></clipPath>
+    <filter id="shadow" x="-35%" y="-35%" width="170%" height="190%"><feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#02030a" flood-opacity=".5"/></filter>
+  </defs>
+  <rect x="2" y="2" width="1436" height="536" rx="38" fill="url(#background)" stroke="#34364a" stroke-width="2"/>
+  <ellipse cx="1040" cy="50" rx="610" ry="435" fill="url(#glow)"/>
+  <ellipse cx="1385" cy="488" rx="460" ry="350" fill="url(#cyan)"/>
+  <g transform="translate(88 64)">
+    <rect width="72" height="72" rx="23" fill="url(#brand)" stroke="#f6e8ff" stroke-opacity=".5" stroke-width="1.5"/>
+    <path d="M36 58c-4-4-19-16-19-29a19 19 0 1 1 38 0c0 13-15 25-19 29z" fill="#17182b"/>
+    <rect x="25" y="24" width="22" height="15" rx="4" fill="none" stroke="#f8f2ff" stroke-width="2.3"/>
+    <circle cx="36" cy="31.5" r="4" fill="none" stroke="#f8f2ff" stroke-width="2"/>
+    <path d="M29 24l2-4h10l2 4" stroke="#f8f2ff" fill="none" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+  <g font-family="Inter,DejaVu Sans,Arial,sans-serif">
+    <text x="179" y="107" font-size="32" fill="#f3f1fa" font-weight="700" letter-spacing="-.6">Insta<tspan fill="#be9bff">Maps</tspan></text>
+    <text x="89" y="211" font-size="57" font-weight="750" fill="#f7f5fc" letter-spacing="-2.5">У каждого места</text>
+    <text x="89" y="278" font-size="57" font-weight="750" fill="url(#brand)" letter-spacing="-2.5">есть история.</text>
+    <text x="92" y="337" font-size="24" fill="#b9bfd2">Фотосообщество с интерактивной картой,</text>
+    <text x="92" y="371" font-size="24" fill="#b9bfd2">живым общением и личной галереей.</text>
+    <g transform="translate(90 425)" font-size="16" font-weight="600">
+      <rect width="139" height="42" rx="21" fill="#e1c0ff" fill-opacity=".09" stroke="#d7bbff" stroke-opacity=".27"/><circle cx="21" cy="21" r="4" fill="#ef8ecc"/><text x="35" y="27" fill="#f0d7fa">Фотографии</text>
+      <rect x="151" width="99" height="42" rx="21" fill="#e1c0ff" fill-opacity=".09" stroke="#d7bbff" stroke-opacity=".27"/><circle cx="171" cy="21" r="4" fill="#ab95ff"/><text x="185" y="27" fill="#eee7fc">Карта</text>
+      <rect x="262" width="147" height="42" rx="21" fill="#e1c0ff" fill-opacity=".09" stroke="#d7bbff" stroke-opacity=".27"/><circle cx="282" cy="21" r="4" fill="#69d9ea"/><text x="296" y="27" fill="#d9f3f7">Сообщения</text>
+    </g>
+  </g>
+  <g clip-path="url(#mapClip)">
+    <rect x="756" y="58" width="621" height="424" fill="url(#map)"/>
+    <rect x="756" y="58" width="621" height="424" fill="url(#grid)"/>
+    <path d="M740 74l120 25 86-47 117 54 138-18 159 84-37 84-120 40-57 96-152 64-82-80-139-31-55-93z" fill="#354a48" opacity=".8"/>
+    <path d="M742 256c111-36 107-96 198-67s95 97 202 118 155-53 248-29" fill="none" stroke="#4d8192" stroke-width="38" opacity=".72"/>
+    <g fill="none" stroke-linejoin="round">
+      <path d="M747 118l151 64 139-22 136 62 206-41M783 500l79-165 88-64 111-84 74-127M1018 500l44-146 104-84 103-45 117 30M756 396l165-56 147 31 200-70 117-18M946 55l-31 81 49 137-43 102 23 119M1321 53l-15 159 19 102-34 180" stroke="#c6d6dd" stroke-opacity=".59" stroke-width="5"/>
+      <path d="M761 160l132 63 18 105M822 70l83 84-28 107-109 49M1075 58l-14 129 135 22 107-36M1100 486l-15-90 72-76 194 82M757 450l162-37 108 70M1228 71l-63 87 49 104 154 66" stroke="#a8bdc9" stroke-opacity=".42" stroke-width="2.5"/>
+    </g>
+    <g stroke="#c8e8f4" stroke-width="2" fill="#242a43">
+      <circle cx="836" cy="156" r="23"/><circle cx="1291" cy="145" r="24"/><circle cx="873" cy="399" r="24"/><circle cx="1285" cy="409" r="24"/>
+    </g>
+    <g fill="url(#brand)">
+      <circle cx="836" cy="156" r="15"/><circle cx="1291" cy="145" r="16"/><circle cx="873" cy="399" r="16"/><circle cx="1285" cy="409" r="16"/>
+    </g>
+    <g>
+      <rect x="907" y="165" width="360" height="248" rx="25" fill="#060911" fill-opacity=".4"/>
+      <rect x="899" y="152" width="360" height="248" rx="25" fill="#222838" stroke="#c7dafa" stroke-opacity=".55" stroke-width="1.5"/>
+      <g clip-path="url(#photoClip)">
+        <rect x="919" y="174" width="321" height="200" fill="url(#photo)"/>
+        <circle cx="1168" cy="217" r="22" fill="#fff1bc"/>
+        <path d="M918 299l61-96 41 61 46-79 84 108 29-19 61 40v60H919z" fill="#486773"/>
+        <path d="M980 203l-15 23 18-9 14 12zm86-18l-22 39 28-14 14 13z" fill="#e1ece9"/>
+        <path d="M919 305l65-27 53 24 48-38 61 23 94-16v106H919z" fill="#315454"/>
+        <path d="M919 329l321-10v55H919z" fill="#57948d"/>
+        <path d="M919 339l321-8m-321 18 321-9m-321 21 321-12m-321 22 321-12" stroke="#bce0c9" stroke-opacity=".58" stroke-width="2"/>
+      </g>
+      <rect x="930" y="185" width="98" height="29" rx="14" fill="#111722" fill-opacity=".88"/>
+      <circle cx="945" cy="199.5" r="7" fill="url(#brand)"/>
+      <text x="959" y="204" font-family="Inter,DejaVu Sans,Arial,sans-serif" font-size="12" fill="#fff">Новое место</text>
+      <path d="M1092 400l-14 15-14-15" fill="#222838" stroke="#a5a9c5" stroke-width="1.5"/>
+    </g>
+  </g>
+  <rect x="756" y="58" width="621" height="424" rx="32" fill="none" stroke="#97adc4" stroke-opacity=".48" stroke-width="1.5"/>
+  <g font-family="Inter,DejaVu Sans,Arial,sans-serif" font-size="12" fill="#d0d5e4" opacity=".9"><text x="777" y="83">ОТКРЫВАЙТЕ МЕСТА</text><text x="1355" y="466" text-anchor="end">Фирменная иллюстрация</text></g>
+</svg>
