@@ -16,7 +16,7 @@ processors:
     error_mode: propagate
     trace_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "telemetry.sdk.name", "telemetry.sdk.version", "telemetry.sdk.language"])
-      - keep_keys(scope.attributes, ["telemetry.sdk.name"])
+      - keep_keys(instrumentation_scope.attributes, ["telemetry.sdk.name"])
       - keep_keys(span.attributes, ["http.request.method", "http.route", "http.response.status_code", "error.type", "messaging.system", "messaging.operation.type", "db.system.name", "db.operation.name", "rpc.system", "instamaps.operation", "instamaps.event_type", "instamaps.outcome"])
       - set(span.name, "instamaps.operation") where not IsMatch(span.name, "^((GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD|OTHER) (unmatched|/api/v1/[a-zA-Z_{}:/.-]+|/media/[{]filename[}])|outbox[.]publish|outbox[.]replay|kafka[.]dispatch|celery[.]recover|celery[.]process)$")
       - set(span.attributes["http.route"], "unmatched") where span.attributes["http.route"] != nil and not IsMatch(span.attributes["http.route"], "^(unmatched|/api/v1/[a-zA-Z_{}:/.-]+|/media/[{]filename[}])$")
