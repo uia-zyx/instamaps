@@ -10,6 +10,7 @@ import subprocess
 import time
 import urllib.parse
 from integration_smoke import RUN, register, request, upload, png, sql
+from media_video_smoke import generate_video
 
 
 def compose(*args):
@@ -42,9 +43,11 @@ def row(path, pid, **kw):
 def verify():
     owner, me, _ = register('cacheowner')
     viewer, viewer_me, _ = register('cacheviewer')
-    media = upload(owner, png(16, 16))['id']
+    image = upload(owner, png(16, 16))
+    video = upload(owner, generate_video(), 'video/mp4')
+    assert image['kind']=='image' and video['kind']=='video'
     marker = f'Cache synthetic {RUN}'
-    payload = {'title':marker, 'description':'Synthetic public cache smoke', 'status':'published', 'location':{'type':'Point','coordinates':[7.43,43.74]}, 'image_ids':[media]}
+    payload = {'title':marker, 'description':'Synthetic public cache smoke', 'status':'published', 'location':{'type':'Point','coordinates':[7.43,43.74]}, 'image_ids':[image['id'],video['id']]}
     post = request('/api/v1/posts', 'POST', payload, token=owner, expected=(200,201))
     pid = int(post['id'])
     path = '/api/v1/posts?' + urllib.parse.urlencode({'title':marker,'limit':20})
@@ -53,12 +56,15 @@ def verify():
     first = row(path, pid)
     assert first['status'] == 'published' and first['liked_by_me'] is False
     assert 'email' not in first['author']
+    assert [item['kind'] for item in first['images']]==['image','video']
+    assert first['images'][0]['video_url'] is None and first['images'][1]['video_url']==video['full_url']
+    assert first['images'][1]['duration_ms']==video['duration_ms']
     assert row(alias, pid) == first, 'normalized aliases/defaults must share the same result'
     after = counts()
     assert after['miss'] > before['miss'] and after['hit'] > before['hit'], (before,after)
     revision = generation()
-    keys = redis('--scan','--pattern',f'instamaps:public-feed:v1:{revision}:*').splitlines()
-    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v1:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
+    keys = redis('--scan','--pattern',f'instamaps:public-feed:v2:{revision}:*').splitlines()
+    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v2:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
     for key in keys:
         assert marker not in key and 0 < int(redis('TTL',key)) <= 60
     # Verify a rolled-back SQL mutation does not change the transactionally committed revision.
@@ -119,7 +125,7 @@ def verify():
     # Save the old response so a Redis restart that restores stale cache data can be tested explicitly.
     stale_revision = generation()
     row(path,pid)
-    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v1:{stale_revision}:*').splitlines()
+    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v2:{stale_revision}:*').splitlines()
     stale = [(k, redis('GET',k)) for k in stale_keys]
     assert stale and any(pid in [int(p['id']) for p in json.loads(v)['posts']] for _,v in stale)
     compose('stop','-t','5','cache')
@@ -127,6 +133,8 @@ def verify():
         request(f'/api/v1/posts/{pid}','PATCH',{'status':'draft'},token=owner)
         assert generation()!=stale_revision
         assert not request(path)['posts'], 'DB fallback must respect newly committed draft status'
+        for item in (image,video):
+            request(item['full_url'],expected=(404,))
         assert row(f'/api/v1/posts?status=draft&author_id={int(me["id"])}',pid,token=owner)['status']=='draft'
         assert not request(path)['posts']
         request('/health/ready')

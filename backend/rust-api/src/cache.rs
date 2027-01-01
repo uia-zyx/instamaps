@@ -39,7 +39,7 @@ impl QueryKey {
     fn stripe(&self)->usize {usize::from(self.0[0])%STRIPES}
     pub(crate) fn redis_key(&self,revision:Uuid)->String {
         // Bump this format version if public response structure changes.
-        let mut key=format!("instamaps:public-feed:v1:{revision}:");
+        let mut key=format!("instamaps:public-feed:v2:{revision}:");
         for b in self.0{let _=write!(key,"{b:02x}");}
         key
     }
@@ -175,6 +175,36 @@ fn known_keys(value:&Value,keys:&[&str])->bool{
 fn known_array(value:Option<&Value>,keys:&[&str])->bool{
     value.is_some_and(|value|value.as_array().is_some_and(|list|list.iter().all(|entry|known_keys(entry,keys))))
 }
+// Migrations change the public read model independently of data revision.
+// This validator matches migration 0012's metadata-only media contract. It
+// rejects arbitrary URL/extra fields even when a Redis payload is corrupt.
+fn canonical_media_id(id:&str)->bool{
+    id.len()==36&&id.bytes().enumerate().all(|(i,b)|{
+        if matches!(i,8|13|18|23){b==b'-'}else{matches!(b,b'0'..=b'9'|b'a'..=b'f')}
+    })
+}
+fn media_path(value:Option<&Value>,id:&str,suffix:&str)->bool{
+    value.and_then(Value::as_str).and_then(|v|v.strip_prefix("/media/"))
+        .and_then(|v|v.strip_prefix(id))==Some(suffix)
+}
+fn public_media(value:&Value)->bool{
+    if !known_keys(value,&["id","thumb_url","preview_url","full_url","kind","mime_type","width","height","duration_ms","video_url"]){return false}
+    let Some(id)=value.get("id").and_then(Value::as_str).filter(|id|canonical_media_id(id)) else{return false};
+    if !["width","height"].iter().all(|field|value.get(*field).and_then(Value::as_u64).is_some_and(|n|(1..=4096).contains(&n)))
+        ||!media_path(value.get("thumb_url"),id,"-thumb.jpg")
+        ||!media_path(value.get("preview_url"),id,"-preview.jpg"){return false}
+    match (value.get("kind").and_then(Value::as_str),value.get("mime_type").and_then(Value::as_str)){
+        (Some("image"),Some("image/jpeg"))=>
+            media_path(value.get("full_url"),id,".jpg")
+            &&value.get("duration_ms").is_some_and(Value::is_null)
+            &&value.get("video_url").is_some_and(Value::is_null),
+        (Some("video"),Some("video/mp4"))=>
+            media_path(value.get("full_url"),id,".mp4")
+            &&media_path(value.get("video_url"),id,".mp4")
+            &&value.get("duration_ms").and_then(Value::as_u64).is_some_and(|n|(1..=120_000).contains(&n)),
+        _=>false,
+    }
+}
 fn public_payload(value:&Value)->bool{
     // Status and liked_by_me are emitted by the read model, not supplied by the client.
     // Fail closed on new fields: review cache scope when the public read model changes.
@@ -189,7 +219,7 @@ fn public_payload(value:&Value)->bool{
                 &&post.get("bookmarked_by_me").is_none_or(|v|v.as_bool()==Some(false))
                 &&post.get("author").is_some_and(|v|known_keys(v,&["id","username","avatar_url"]))
                 &&post.get("location").is_none_or(|v|v.is_null()||known_keys(v,&["type","coordinates"]))
-                &&known_array(post.get("images"),&["id","thumb_url","preview_url","full_url"])
+                &&post.get("images").and_then(Value::as_array).is_some_and(|assets|assets.len()<=10&&assets.iter().all(public_media))
                 &&known_array(post.get("comments"),&["id","userId","user","text","createdAt","editedAt"])
         })
 }
@@ -206,6 +236,7 @@ mod tests {
         assert_eq!(a,b);assert_ne!(a.redis_key(r1),a.redis_key(r2));
         assert_ne!(a,QueryKey::new(&json!({"search":"other","offset":0,"limit":20})));
         assert!(!a.redis_key(r1).contains("private literal"));
+        assert!(a.redis_key(r1).starts_with("instamaps:public-feed:v2:"));
     }
     #[test]
     fn bounded_json_caps_serialization_buffer(){
@@ -223,4 +254,34 @@ mod tests {
         let mut bookmarked=base.clone();bookmarked["posts"][0]["bookmarked_by_me"]=json!(true);assert!(!public_payload(&bookmarked));
         assert!(public_payload(&json!({"posts":[],"total_count":0,"total_pages":0})));
     }
+    #[test]
+    fn public_mixed_media_matches_migration_and_rejects_unexpected_or_unsafe_metadata(){
+        let id="4087441b-d494-4e1f-b51b-a9068a4bbc91";
+        let photo=json!({"id":id,"kind":"image","mime_type":"image/jpeg","width":640,"height":480,
+            "thumb_url":format!("/media/{id}-thumb.jpg"),"preview_url":format!("/media/{id}-preview.jpg"),
+            "full_url":format!("/media/{id}.jpg"),"duration_ms":null,"video_url":null});
+        let video_id="4087441b-d494-4e1f-b51b-a9068a4bbc92";
+        let video=json!({"id":video_id,"kind":"video","mime_type":"video/mp4","width":128,"height":96,
+            "thumb_url":format!("/media/{video_id}-thumb.jpg"),"preview_url":format!("/media/{video_id}-preview.jpg"),
+            "full_url":format!("/media/{video_id}.mp4"),"duration_ms":1000,"video_url":format!("/media/{video_id}.mp4")});
+        let value=json!({"posts":[{"status":"published","liked_by_me":false,"bookmarked_by_me":false,
+          "author":{"id":2,"username":"public","avatar_url":null},"images":[photo,video],"comments":[]}],
+          "total_count":1,"total_pages":1});
+        assert!(public_payload(&value));
+        for (field,invalid) in [
+            ("owner_email",json!("private@example.test")),("duration_ms",json!(120_001)),
+            ("width",json!(0)),("mime_type",json!("video/raw")),("kind",json!("unknown")),
+            ("video_url",json!("https://example.test/secret?token=private")),
+            ("full_url",json!(format!("/media/{id}.mp4"))),("preview_url",json!("file:///private")),
+        ]{
+            let mut corrupted=value.clone();corrupted["posts"][0]["images"][1][field]=invalid;assert!(!public_payload(&corrupted),"{field}");
+        }
+        let mut legacy=value.clone();
+        let image=legacy["posts"][0]["images"][0].as_object_mut().unwrap();
+        for field in ["kind","mime_type","width","height","duration_ms","video_url"]{image.remove(field);}
+        assert!(!public_payload(&legacy));
+        let mut private=value.clone();private["posts"][0]["status"]=json!("draft");assert!(!public_payload(&private));
+        let mut personal=value.clone();personal["posts"][0]["liked_by_me"]=json!(true);assert!(!public_payload(&personal));
+    }
+
 }
