@@ -36,7 +36,7 @@ jobs:
       - name: Build and launch actual services
         run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
       - name: Worker domain tests
-        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline test_kafka_config test_telemetry test_media_storage test_health
+        run: docker compose run --rm --no-deps worker python -m unittest -v test_domain test_pipeline test_kafka_config test_telemetry test_media_storage test_health test_media_processor
       - name: Backend, database, authorization, media, Kafka and Celery integration
         run: python3 tests/integration_smoke.py
       - name: Real private messaging, social API and cache
@@ -44,6 +44,8 @@ jobs:
           python3 tests/social_smoke.py
           python3 tests/engagement_smoke.py
           python3 tests/cache_smoke.py
+      - name: Durable asynchronous media and projection
+        run: python3 tests/async_media_smoke.py
       - name: Real weighted multilingual discovery and privacy
         run: python3 tests/intelligent_search_smoke.py
       - name: Bounded concurrent HTTP smoke

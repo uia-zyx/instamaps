@@ -34,6 +34,11 @@ pub(crate) fn valid_key(key:&str)->bool{
     let Some(stem)=key.strip_suffix("-preview.jpg").or_else(||key.strip_suffix("-thumb.jpg")).or_else(||key.strip_suffix(".jpg")).or_else(||key.strip_suffix(".mp4")) else{return false};
     Uuid::parse_str(stem).is_ok_and(|id|id.to_string()==stem)
 }
+// Raw staged upload keys are internal-only. media::parse_filename accepts
+// only canonical JPEG/MP4 variants, so no HTTP request can retrieve a raw key.
+fn valid_raw_key(key:&str)->bool{
+    key.strip_suffix("-raw.upload").is_some_and(|stem|Uuid::parse_str(stem).is_ok_and(|id|id.to_string()==stem))
+}
 fn parse_remote(config:RemoteConfig)->Result<Arc<dyn ObjectStore>,StorageError>{
     let url=reqwest::Url::parse(&config.endpoint).map_err(|_|StorageError::InvalidConfig)?;
     if !(url.scheme()=="https"||config.allow_http&&url.scheme()=="http")||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some()||url.path()!="/"||!valid_bucket(&config.bucket)||!valid_id(&config.region){return Err(StorageError::InvalidConfig)}
@@ -62,7 +67,7 @@ impl StorageRegistry {
     pub(crate) fn default_id(&self)->&str{&self.default}
     pub(crate) fn contains(&self,id:&str)->bool{id=="local"||self.remotes.contains_key(id)}
     fn remote(&self,id:&str)->Result<&Arc<dyn ObjectStore>,StorageError>{self.remotes.get(id).ok_or(StorageError::UnknownStore)}
-    fn key(&self,key:&str)->Result<ObjectPath,StorageError>{if !valid_key(key){return Err(StorageError::InvalidKey)};Ok(ObjectPath::from(key))}
+    fn key(&self,key:&str)->Result<ObjectPath,StorageError>{if !valid_key(key)&&!valid_raw_key(key){return Err(StorageError::InvalidKey)};Ok(ObjectPath::from(key))}
     async fn local_metadata(&self,key:&str)->Result<std::fs::Metadata,StorageError>{
         let m=tokio::fs::symlink_metadata(self.local.join(key)).await.map_err(io_error)?;
         if !m.file_type().is_file(){return Err(StorageError::NotFound)} Ok(m)
@@ -90,7 +95,7 @@ impl StorageRegistry {
             // Caller may already have atomically staged the exact local filename.
             let dest=self.local.join(key);if source==dest{return Ok(())}
             let tmp=self.local.join(format!(".upload-{}",Uuid::new_v4()));
-            let result=async{let size=tokio::fs::copy(source,&tmp).await.map_err(io_error)?;if size!=len{return Err(StorageError::Unavailable)}tokio::fs::rename(&tmp,dest).await.map_err(io_error)?;Ok(())}.await;
+            let result=async{let size=tokio::fs::copy(source,&tmp).await.map_err(io_error)?;if size!=len{return Err(StorageError::Unavailable)}if valid_raw_key(key){tokio::fs::File::open(&tmp).await.map_err(io_error)?.sync_all().await.map_err(io_error)?;}tokio::fs::rename(&tmp,dest).await.map_err(io_error)?;if valid_raw_key(key){tokio::fs::File::open(&self.local).await.map_err(io_error)?.sync_all().await.map_err(io_error)?;}Ok(())}.await;
             if result.is_err(){let _=tokio::fs::remove_file(tmp).await;}return result;
         }
         let remote=self.remote(store_id)?;let mut input=tokio::fs::File::open(source).await.map_err(io_error)?;
@@ -108,6 +113,6 @@ impl StorageRegistry {
 
 #[cfg(test)]mod tests{
 use super::*;
-#[test]fn keys_and_registry(){let id=Uuid::new_v4();for suffix in [".jpg","-preview.jpg","-thumb.jpg",".mp4"]{assert!(valid_key(&format!("{id}{suffix}")));}for key in ["../escape.jpg","x.mp4","x.jpg","","/abc.jpg"]{assert!(!valid_key(key));}assert!(StorageRegistry::from_config(PathBuf::from("/tmp"),"{}","local").is_ok());assert!(StorageRegistry::from_config(PathBuf::from("/tmp"),"{}","unknown").is_err());assert!(StorageRegistry::from_config(PathBuf::from("/tmp"),"[]","local").is_err());}
+#[test]fn keys_and_registry(){let id=Uuid::new_v4();assert!(valid_raw_key(&format!("{id}-raw.upload")));assert!(!valid_key(&format!("{id}-raw.upload")));assert!(!valid_raw_key("../raw.upload"));for suffix in [".jpg","-preview.jpg","-thumb.jpg",".mp4"]{assert!(valid_key(&format!("{id}{suffix}")));}for key in ["../escape.jpg","x.mp4","x.jpg","","/abc.jpg"]{assert!(!valid_key(key));}assert!(StorageRegistry::from_config(PathBuf::from("/tmp"),"{}","local").is_ok());assert!(StorageRegistry::from_config(PathBuf::from("/tmp"),"{}","unknown").is_err());assert!(StorageRegistry::from_config(PathBuf::from("/tmp"),"[]","local").is_err());}
 #[tokio::test]async fn local_roundtrip_and_bounded_ranges(){let dir=std::env::temp_dir().join(format!("instamaps-store-test-{}",Uuid::new_v4()));tokio::fs::create_dir(&dir).await.unwrap();let store=StorageRegistry::from_config(dir.clone(),"{}","local").unwrap();let key=format!("{}.mp4",Uuid::new_v4());let src=dir.join("staged");tokio::fs::write(&src,b"abcdef").await.unwrap();store.put_file("local",&key,&src).await.unwrap();assert_eq!(store.head_len("local",&key).await.unwrap(),6);assert_eq!(&store.get_range("local",&key,1,4).await.unwrap()[..],b"bcd");assert_eq!(store.get_range("local",&key,1,99).await.unwrap_err(),StorageError::InvalidRange);assert_eq!(store.head_len("unknown",&key).await.unwrap_err(),StorageError::UnknownStore);store.delete("local",&key).await.unwrap();store.delete("local",&key).await.unwrap();assert_eq!(store.head_len("local",&key).await.unwrap_err(),StorageError::NotFound);tokio::fs::remove_dir_all(dir).await.unwrap();}
 }

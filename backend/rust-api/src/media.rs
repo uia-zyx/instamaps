@@ -48,7 +48,7 @@ impl MediaInfo {
         let full_url=format!("/media/{}",name(id,self.full()));
         json!({"id":id,"thumb_url":format!("/media/{}",name(id,Variant::Thumb)),
             "preview_url":format!("/media/{}",name(id,Variant::Preview)),"full_url":full_url,
-            "kind":self.kind(),"mime_type":self.mime(),"width":self.width,"height":self.height,
+            "kind":self.kind(),"mime_type":self.mime(),"width":self.width,"height":self.height,"projection":"flat",
             "duration_ms":self.duration_ms,"video_url":if self.duration_ms.is_some(){Some(full_url)}else{None}})
     }
 }
@@ -303,7 +303,7 @@ pub(crate) async fn serve(State(s):State<AppState>,headers:HeaderMap,Path(filena
                 WHERE c.id=m.chat_conversation_id AND $2 IN(c.user_low,c.user_high)
                   AND (EXISTS(SELECT 1 FROM instamaps_v3.messages msg WHERE msg.video_note_id=m.id
                        AND msg.conversation_id=c.id AND msg.sender_id=m.owner_id AND msg.deleted_at IS NULL)
-                    OR (m.owner_id=$2 AND NOT EXISTS(SELECT 1 FROM instamaps_v3.messages msg WHERE msg.video_note_id=m.id)))))")
+                    OR (m.owner_id=$2 AND NOT EXISTS(SELECT 1 FROM instamaps_v3.messages msg WHERE msg.video_note_id=m.id))))))")
         .bind(id).bind(viewer).bind(variant==Variant::Thumb).fetch_optional(&s.db).await?.ok_or_else(ApiError::missing)?;
     let (store,kind)=row;
     if (variant==Variant::Video && kind!="video")||(variant==Variant::Full&&kind!="image"){return Err(ApiError::missing());}
@@ -362,6 +362,7 @@ mod tests{
         assert!(parse_filename(&format!("../{id}.jpg")).is_none());
         assert!(parse_filename(&format!("{id}.png")).is_none());
         assert!(parse_filename("secret.env").is_none());
+        assert!(parse_filename(&format!("{id}-raw.upload")).is_none());
     }
     #[test]fn video_ranges(){
         assert_eq!(byte_range("bytes=0-9",100),Some((0,10)));

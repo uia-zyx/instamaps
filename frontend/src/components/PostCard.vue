@@ -8,6 +8,7 @@ import Avatar from './Avatar.vue'
 import Photo from './Photo.vue'
 import MediaBadge from './MediaBadge.vue'
 import PostReactions from './PostReactions.vue'
+import PanoramaLaunch from './PanoramaLaunch.vue'
 type SocialPost=Post&{bookmarked_by_me?:boolean;comments_count?:number}
 const props=defineProps<{post:SocialPost}>()
 const emit=defineEmits<{updated:[post:SocialPost]}>()
@@ -57,7 +58,7 @@ async function share(){
    </div>
   </div>
   <div class="post-card-body">
-   <div class="photo-caption-head"><RouterLink class="post-title" :to="{name:'post',params:{id:post.id}}">{{post.title}}</RouterLink><span v-if="post.category" class="category">{{post.category}}</span><PostReactions :post="post" compact @updated="emit('updated',$event)"/></div>
+   <div class="photo-caption-head"><RouterLink class="post-title" :to="{name:'post',params:{id:post.id}}">{{post.title}}</RouterLink><span v-if="post.category" class="category">{{post.category}}</span><PanoramaLaunch :media="post.images?.[0]" :title="post.title" :private="post.status!=='published'" compact/><PostReactions :post="post" compact @updated="emit('updated',$event)"/></div>
    <p v-if="post.description" class="post-description">{{post.description}}</p>
    <div v-if="post.tags?.length" class="tags"><RouterLink v-for="tag in post.tags.slice(0,3)" :key="tag" :to="{name:'search',query:{q:tag}}">#{{tag}}</RouterLink></div>
    <p v-if="shareStatus" class="muted small" role="status">{{shareStatus}}</p>

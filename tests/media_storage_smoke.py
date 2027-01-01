@@ -13,9 +13,10 @@ import sys
 import time
 import uuid
 from integration_smoke import request, register, upload, png, sql
+from async_media_smoke import submit,wait_job as wait_async,wait_cleanup
 
 ROOT=Path(__file__).resolve().parents[1]
-CONFIG={name:{'endpoint':'http://minio:9000','bucket':bucket,'region':'us-east-1',
+CONFIG={name:{'endpoint':'http://s3-test:8333','bucket':bucket,'region':'us-east-1',
               'access_key_env':'MEDIA_DEV_ACCESS_KEY','secret_key_env':'MEDIA_DEV_SECRET_KEY','allow_http':True}
         for name,bucket in [('dev','instamaps-media'),('alternate','instamaps-media-alt')]}
 
@@ -23,7 +24,21 @@ CONFIG={name:{'endpoint':'http://minio:9000','bucket':bucket,'region':'us-east-1
 def compose(*args,env=None,timeout=240):
     p=subprocess.run(['docker','compose',*args],cwd=ROOT,env=env or {**os.environ,'MEDIA_STORE_ENV_FILE':'.env.media'},capture_output=True,text=True,timeout=timeout)
     if p.returncode:
-        raise RuntimeError(f'Docker compose step failed: {args[0]} (exit {p.returncode})')
+        # Never output arbitrary Compose stderr: it can contain interpolated
+        # environment variables and credentials. Report bounded reason labels.
+        error=(p.stderr+'\n'+p.stdout).lower()
+        reason=next((label for label,markers in (
+            ('image_unavailable', ('manifest unknown','manifest not found','pull access denied','repository does not exist')),
+            ('registry_auth', ('unauthorized','authentication required','denied:')),
+            ('registry_rate_limited', ('toomanyrequests','rate limit')),
+            ('daemon_unavailable', ('cannot connect to the docker daemon','error during connect')),
+            ('disk_space', ('no space left on device',)),
+            ('network_timeout', ('i/o timeout','context deadline exceeded','tls handshake timeout')),
+            ('configuration', ('invalid compose','invalid interpolation','is not allowed','error while interpolating')),
+            ('container_health', ('unhealthy','dependency failed to start')),
+        ) if any(marker in error for marker in markers)), 'unknown')
+        service=next((a for a in args if a in ('s3-test','s3-test-init','backend','worker')), 'stack')
+        raise RuntimeError(f'Docker compose step failed: {service}, {reason} (exit {p.returncode})')
     return p.stdout.strip()
 
 
@@ -65,7 +80,7 @@ for suffix in ('.jpg','-preview.jpg','-thumb.jpg'):
  key=mid+suffix; meta=client.head_object(Bucket=bucket,Key=key);assert meta['ContentLength']>0
  if suffix=='.jpg':
   body=client.get_object(Bucket=bucket,Key=key)['Body'];assert hashlib.sha256(body.read()).hexdigest()==expected;body.close()
-try:urllib.request.urlopen('http://minio:9000/'+bucket+'/'+mid+'.jpg',timeout=5)
+try:urllib.request.urlopen('http://s3-test:8333/'+bucket+'/'+mid+'.jpg',timeout=5)
 except urllib.error.HTTPError as error:assert error.code in (401,403,404)
 else:raise AssertionError('Private raw bucket allowed anonymous access')
 print('PASS')'''
@@ -86,22 +101,30 @@ def main():
     assert sql(f"SELECT storage_id FROM instamaps_v3.media WHERE id='{original_id}'")=='local'
     old_hash=hashlib.sha256(request(original['full_url'],token=owner)).hexdigest()
     subprocess.run([sys.executable,str(ROOT/'infra/setup-media-store.py')],check=True,capture_output=True,timeout=10)
-    compose('--profile','object-storage','up','-d','minio')
-    compose('--profile','object-storage','run','--rm','minio-init')
+    compose('--profile','object-storage','up','-d','s3-test')
+    compose('--profile','object-storage','run','--rm','s3-test-init')
     # Create a second separate private bucket on this same test server; deployment
     # can instead use independent configured HTTPS endpoints on different servers.
     create='''import os,boto3
 from botocore.config import Config
-c=boto3.client('s3',endpoint_url='http://minio:9000',region_name='us-east-1',aws_access_key_id=os.environ['MEDIA_DEV_ACCESS_KEY'],aws_secret_access_key=os.environ['MEDIA_DEV_SECRET_KEY'],config=Config(signature_version='s3v4',s3={'addressing_style':'path'}));c.create_bucket(Bucket='instamaps-media-alt')'''
-    compose('--profile','object-storage','run','--rm','minio-init','python','-c',create)
+c=boto3.client('s3',endpoint_url='http://s3-test:8333',region_name='us-east-1',aws_access_key_id=os.environ['MEDIA_DEV_ACCESS_KEY'],aws_secret_access_key=os.environ['MEDIA_DEV_SECRET_KEY'],config=Config(signature_version='s3v4',s3={'addressing_style':'path'}));c.create_bucket(Bucket='instamaps-media-alt')'''
+    compose('--profile','object-storage','run','--rm','s3-test-init','python','-c',create)
     try:
         switch('dev');remote=upload(owner,png(180,120,1));dev_hash=verify_remote(owner,peer,remote,'dev')
+        async_job=submit(owner,png(1024,512),projection='equirectangular')
+        async_pano=wait_async(owner,async_job['id'])['media']
+        assert async_pano['projection']=='equirectangular'
+        async_hash=verify_remote(owner,peer,async_pano,'dev')
+        wait_cleanup(async_job['id'])
+        code_raw="from media_storage import _client;import sys;c,b=_client('dev');r=c.list_objects_v2(Bucket=b,Prefix=sys.argv[1]+'-raw.upload');assert r.get('KeyCount')==0;print('PASS')"
+        assert compose('exec','-T','worker','python','-c',code_raw,async_job['id'],timeout=30)=='PASS'
+
         assert hashlib.sha256(request(original['full_url'],token=owner)).hexdigest()==old_hash
         switch('alternate');second=upload(owner,png(200,130,2));alt_hash=verify_remote(owner,peer,second,'alternate')
         assert hashlib.sha256(request(remote['full_url'],token=owner)).hexdigest()==dev_hash
         switch('local');new_local=upload(owner,png(160,120,1));uid=str(uuid.UUID(str(new_local['id'])))
         assert sql(f"SELECT storage_id FROM instamaps_v3.media WHERE id='{uid}'")=='local'
-        for asset,expected in [(original,old_hash),(remote,dev_hash),(second,alt_hash)]:
+        for asset,expected in [(original,old_hash),(remote,dev_hash),(second,alt_hash),(async_pano,async_hash)]:
             assert hashlib.sha256(request(asset['full_url'],token=owner)).hexdigest()==expected
         print('PASS: real private S3 storage, separate named buckets, auth, worker analysis, local/S3 reads preserved on default switch')
     finally:

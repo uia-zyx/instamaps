@@ -4,6 +4,7 @@ mod albums;
 mod search;
 mod cache;
 mod media;
+mod media_jobs;
 mod messages;
 mod notifications;
 mod post_reactions;
@@ -136,6 +137,8 @@ fn routes(s: AppState) -> Router {
         .route("/api/v1/albums/{id}",get(albums::detail).patch(albums::update).delete(albums::remove))
         .route("/api/v1/albums/{album_id}/posts/{post_id}",axum::routing::put(albums::add_post).delete(albums::remove_post))
         .route("/api/v1/media", post(media::upload).layer(DefaultBodyLimit::max(media::MAX_UPLOAD + 1024 * 1024)))
+        .route("/api/v1/media/jobs",post(media_jobs::submit).layer(DefaultBodyLimit::max(media::MAX_UPLOAD + 1024 * 1024)))
+        .route("/api/v1/media/jobs/{id}",get(media_jobs::status))
         .route("/media/{filename}", get(media::serve))
         .fallback(|| async { ApiError::missing() })
         .layer(middleware::from_fn_with_state(s.clone(), metrics::observe))

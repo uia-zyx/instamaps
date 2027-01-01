@@ -9,7 +9,7 @@ from media_storage import materialize_media
 
 MAX_EVENT_BYTES = 16_384
 MAX_PIXELS = 40_000_000
-EVENT_TYPES = frozenset({"media.uploaded", "post.created", "post.updated", "post.deleted"})
+EVENT_TYPES = frozenset({"media.uploaded", "media.process_requested", "post.created", "post.updated", "post.deleted"})
 
 
 def parse_event(raw: bytes) -> dict:
@@ -19,6 +19,8 @@ def parse_event(raw: bytes) -> dict:
     if not isinstance(obj, dict) or obj.get("type") not in EVENT_TYPES:
         raise ValueError("Unknown event type")
     event_id = str(UUID(str(obj["event_id"])))
+    if obj["type"] == "media.process_requested":
+        return {"event_id":event_id,"type":obj["type"],"job_id":str(UUID(str(obj["job_id"])))}
     if obj["type"] == "media.uploaded":
         media_id = str(UUID(str(obj["media_id"])))
         kind = obj.get("kind", "image")

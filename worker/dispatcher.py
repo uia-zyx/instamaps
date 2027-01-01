@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from db import connect, ensure_schema
 from kafka_config import kafka_config
 from domain import parse_event
-from jobs import process_event
+from jobs import process_event, cleanup_uploads
 from telemetry import canonical_traceparent, celery_trace_headers, configure_tracing, traceparent_from_headers, trace_span
 from metrics import EVENTS_DISPATCHED, JOBS_RECOVERED, DISPATCH_ERRORS, DEAD_LETTERS, LAST_LOOP, start_metrics
 
@@ -126,6 +126,7 @@ def main():
                     next_recover = time.monotonic() + 30
                     try:
                         recover_stale()
+                        cleanup_uploads.apply_async(expires=30)
                     except Exception as exc:
                         DISPATCH_ERRORS.inc(); log.warning('recovery failed: %s',type(exc).__name__)
                 message=consumer.poll(1)

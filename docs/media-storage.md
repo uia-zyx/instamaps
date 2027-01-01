@@ -35,29 +35,33 @@ docker compose up -d --force-recreate backend worker
 
 Switch defaults to direct *future* uploads to a different server. Keep all previously referenced store IDs and their accessible buckets configured: `SELECT storage_id, count(*) FROM instamaps_v3.media GROUP BY 1;`. Changing an ID's bucket/endpoint is not a migration. This registry is placement, not automatic striping, cross-bucket replication, failover or distributed HA. External storage performance depends on network and provider; do not assume speed gains without benchmarks. Old MinIO volumes from earlier versions are not deleted or imported implicitly—the current application first needs an audited UUID/object mapping before any migration.
 
-## Optional private MinIO integration fixture
+## Optional private S3 integration fixture
 
-The development profile is intentionally single-server, private-network-only with no published ports. The chosen historical community MinIO container is for disposable compatibility testing only (upstream archived); do not use it as an internet-facing production storage service. For production configure a maintained, patched S3-compatible deployment. The container reference is overrideable through `MEDIA_DEV_MINIO_IMAGE` for an operator-supplied vetted equivalent. No image download is required for default local startup.
+The development profile is intentionally single-server, private-network-only with no published ports. The default fixture uses the official SeaweedFS 4.60 multiarch image, pinned by its registry digest, with generated S3 credentials and no published ports. It is a disposable single-server compatibility fixture, not an internet-facing production service. For production configure your own maintained, hardened S3-compatible deployment. No object-store image download is required for default local startup.
 
 ```sh
 python infra/setup-env.py
 python infra/setup-media-store.py  # leaves existing file untouched
 # Start only the local test storage, then create its private bucket.
-docker compose --profile object-storage up -d minio
-docker compose --profile object-storage run --rm minio-init
+docker compose --profile object-storage up -d s3-test
+docker compose --profile object-storage run --rm s3-test-init
 ```
 
 Add these settings to the local untracked `.env`, keeping `.env.media` as credential-only:
 
 ```dotenv
 MEDIA_DEFAULT_STORE=dev
-MEDIA_STORES_JSON='{"dev":{"endpoint":"http://minio:9000","bucket":"instamaps-media","region":"us-east-1","access_key_env":"MEDIA_DEV_ACCESS_KEY","secret_key_env":"MEDIA_DEV_SECRET_KEY","allow_http":true}}'
+MEDIA_STORES_JSON='{"dev":{"endpoint":"http://s3-test:8333","bucket":"instamaps-media","region":"us-east-1","access_key_env":"MEDIA_DEV_ACCESS_KEY","secret_key_env":"MEDIA_DEV_SECRET_KEY","allow_http":true}}'
 ```
 
-Run `docker compose --profile object-storage up -d` to activate the stack. The init container never installs an anonymous policy or replaces an existing nonempty policy. The volume `minio_v3_media_data` is separate from original volumes. Do not remove it while rows reference `dev`.
+Run `docker compose --profile object-storage up -d` to activate the stack. The init container never installs an anonymous policy or replaces an existing nonempty policy. The separate `seaweed_v3_media_data` volume must not be deleted while rows reference its store ID.
+
+For existing installations referencing the previous `http://minio:9000` endpoint, continue using the `legacy-minio` profile and its unchanged `minio_v3_media_data` volume. The historical MinIO image may no longer be publicly pullable: configure `MEDIA_DEV_MINIO_IMAGE` with an operator-verified compatible image or use an existing local image. Never repoint an existing store ID at the new empty fixture; that is not a migration. The old volume is not copied, recreated, or deleted by this change.
 
 For disposable CI, on an initially local-only stack (no pre-existing `.env.media`), run `INSTAMAPS_STORAGE_SMOKE=1 python tests/media_storage_smoke.py`. It starts the real profile, generates local credentials, checks two independent named bucket placements, authenticated API read, denied anonymous/other-user read, exact S3 bytes, background analysis, and preservation of old reads through default switches. It changes container settings and makes test data, so never run it on production. CI teardown may remove its isolated volumes; this script never deletes user data.
 
 ## Kubernetes
 
 The Helm chart references external S3 services rather than claiming to install a distributed object storage cluster. `media.stores` takes the same mapping, `media.defaultStore` selects the placement, and `media.credentialsSecretName` references an existing Secret whose keys match the `*_env` values. It is injected only into the API and worker. `media.stagingSizeLimit` controls API temporary video/image processing capacity, `media.workerStagingSizeLimit` controls temporary worker downloads. Existing local media **still needs** its shared PVC and existing RWO/RWX topology: using S3 for new uploads alone does not migrate local objects or guarantee safe multi-node access. Use RWX for multiple nodes or colocate workloads under documented RWO constraints. Protect external bucket endpoints on your private network, enforce TLS and configure scoped network egress.
+
+For the durable asynchronous upload API and explicit panorama projection, see [async-media.md](async-media.md). Raw staging uses the configured private destination store and a dedicated non-servable suffix; the Celery worker writes only normalized derivatives and removes staging objects after terminal completion. Keep all referenced stores configured until cleanup completes.

@@ -36,6 +36,16 @@ def valid_key(key):
     return False
 
 
+def valid_raw_key(key):
+    if not isinstance(key,str) or not key.endswith('-raw.upload'):
+        return False
+    stem=key[:-len('-raw.upload')]
+    try:
+        return str(UUID(stem))==stem
+    except (ValueError,AttributeError):
+        return False
+
+
 def _get_credential(name):
     if not isinstance(name, str) or not _ENV.fullmatch(name):
         raise StorageUnavailable('invalid media storage configuration')
@@ -96,17 +106,18 @@ def _client(store_id):
 
 
 @contextmanager
-def materialize_media(store_id, key, local_dir=None):
+def materialize_media(store_id, key, local_dir=None, *, raw=False):
     """Yield a verified local Path; remote copy is cleaned even when job fails."""
-    if not valid_key(key) or not isinstance(store_id,str) or not _STORE_ID.fullmatch(store_id):
+    if not (valid_raw_key(key) if raw else valid_key(key)) or not isinstance(store_id,str) or not _STORE_ID.fullmatch(store_id):
         raise ValueError('invalid media key or store')
+    max_bytes=64*1024*1024 if raw else MAX_MEDIA_BYTES
     if store_id == 'local':
         path = Path(local_dir or os.getenv('MEDIA_DIR','/data/media')) / key
         if path.is_symlink():
             raise ValueError('unsafe media file')
         if not path.is_file():
             raise FileNotFoundError('media not found')
-        if not 0 < path.stat().st_size <= MAX_MEDIA_BYTES:
+        if not 0 < path.stat().st_size <= max_bytes:
             raise ValueError('invalid media size')
         yield path
         return
@@ -119,13 +130,13 @@ def materialize_media(store_id, key, local_dir=None):
             response=client.get_object(Bucket=bucket,Key=key)
             body=response['Body']
             length=int(response['ContentLength'])
-            if not 0 < length <= MAX_MEDIA_BYTES:
+            if not 0 < length <= max_bytes:
                 raise ValueError('invalid media size')
             count=0
             with path.open('xb') as f:
                 while block:=body.read(min(1024*1024,length-count+1)):
                     count+=len(block)
-                    if count>length or count>MAX_MEDIA_BYTES:
+                    if count>length or count>max_bytes:
                         raise ValueError('invalid media size')
                     f.write(block)
             if count!=length:
@@ -141,3 +152,48 @@ def materialize_media(store_id, key, local_dir=None):
             if body is not None:
                 body.close()
         yield path
+
+def put_media_file(store_id,key,source,local_dir=None):
+    """Atomically stage a normalized derivative in its authoritative store.
+    Raw files are never accepted as derivative keys.
+    """
+    if not valid_key(key) or not isinstance(store_id,str) or not _STORE_ID.fullmatch(store_id):
+        raise ValueError('invalid derivative key or store')
+    source=Path(source)
+    if source.is_symlink() or not source.is_file() or not 0<source.stat().st_size<=64*1024*1024:
+        raise ValueError('invalid derivative')
+    if store_id=='local':
+        from shutil import copyfileobj
+        from uuid import uuid4
+        directory=Path(local_dir or os.environ.get('MEDIA_DIR','/data/media'))
+        target=directory/key
+        tmp=directory/f'.upload-{uuid4()}'
+        try:
+            with source.open('rb') as src,tmp.open('xb') as dst:
+                copyfileobj(src,dst,1024*1024)
+                dst.flush();os.fsync(dst.fileno())
+            os.replace(tmp,target)
+            fd=os.open(directory,os.O_RDONLY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return
+    client,bucket=_client(store_id)
+    try:
+        from boto3.s3.transfer import TransferConfig
+        config=TransferConfig(multipart_threshold=8*1024*1024,multipart_chunksize=8*1024*1024,max_concurrency=1,use_threads=False)
+        client.upload_file(str(source),bucket,key,Config=config)
+    except Exception:
+        raise StorageUnavailable('media derivative upload failed') from None
+
+
+def delete_media_key(store_id,key,local_dir=None,*,raw=False):
+    if not (valid_raw_key(key) if raw else valid_key(key)) or not isinstance(store_id,str) or not _STORE_ID.fullmatch(store_id):
+        raise ValueError('invalid media key or store')
+    if store_id=='local':
+        (Path(local_dir or os.environ.get('MEDIA_DIR','/data/media'))/key).unlink(missing_ok=True)
+        return
+    client,bucket=_client(store_id)
+    try:client.delete_object(Bucket=bucket,Key=key)
+    except Exception:raise StorageUnavailable('media cleanup unavailable') from None

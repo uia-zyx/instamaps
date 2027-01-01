@@ -176,16 +176,44 @@ services:
       <<: *worker-env
       OTEL_SERVICE_NAME: instamaps-worker
     command: [celery, -A, jobs:app, worker, --loglevel=INFO, --pool=threads, '--concurrency=${CELERY_CONCURRENCY:-2}', '--hostname=celery@%h']
-    volumes: [media_v3_data:/data/media:ro]
+    volumes: [media_v3_data:/data/media]
+    stop_grace_period: 240s
     healthcheck:
       test: [CMD-SHELL, 'celery -A jobs:app inspect ping --destination celery@$$(hostname) --timeout=5 | grep -q pong']
       interval: 20s
       timeout: 10s
       retries: 6
       start_period: 20s
-  # Private disposable single-node S3 test server; never expose or use this as HA production.
-  minio:
+  # Private disposable single-node S3 integration fixture; not a production deployment.
+  s3-test:
     profiles: [object-storage]
+    image: chrislusf/seaweedfs:4.60@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae
+    env_file:
+      - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
+        required: false
+    entrypoint: [sh, -ec]
+    command: ['test -n "$${MEDIA_DEV_ACCESS_KEY:-}" && test -n "$${MEDIA_DEV_SECRET_KEY:-}"; export AWS_ACCESS_KEY_ID="$${MEDIA_DEV_ACCESS_KEY}" AWS_SECRET_ACCESS_KEY="$${MEDIA_DEV_SECRET_KEY}"; exec weed mini -dir=/data -ip.bind=0.0.0.0 -admin.allowInsecureBind=false -webdav.allowInsecureBind=false']
+    volumes: [seaweed_v3_media_data:/data]
+    networks: [private]
+    restart: unless-stopped
+  s3-test-init:
+    profiles: [object-storage]
+    build: ./worker
+    env_file:
+      - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
+        required: false
+    environment:
+      MEDIA_DEV_S3_ENDPOINT: http://s3-test:8333
+    command: [python, -m, storage_init]
+    depends_on:
+      s3-test:
+        condition: service_started
+    restart: 'no'
+    networks: [private]
+  # Retain previous MinIO namespace and volume for existing installations.
+  # Legacy image downloads are not guaranteed: use a verified compatible image.
+  minio:
+    profiles: [legacy-minio]
     image: ${MEDIA_DEV_MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z}
     env_file:
       - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
@@ -196,7 +224,7 @@ services:
     networks: [private]
     restart: unless-stopped
   minio-init:
-    profiles: [object-storage]
+    profiles: [legacy-minio]
     build: ./worker
     env_file:
       - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
@@ -358,6 +386,7 @@ volumes:
   kafka_v3_data:
   media_v3_data:
   minio_v3_media_data:
+  seaweed_v3_media_data:
   prometheus_v3_data:
   grafana_v3_data:
   tempo_v3_data:

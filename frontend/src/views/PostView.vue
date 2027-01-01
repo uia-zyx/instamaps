@@ -7,7 +7,7 @@ import Photo from '../components/Photo.vue'
 import MediaBadge from '../components/MediaBadge.vue'
 import MediaVideo from '../components/MediaVideo.vue'
 import PostReactions from '../components/PostReactions.vue'
-import {isVideo} from '../media-api'
+import {isVideo,isPanorama} from '../media-api'
 import Avatar from '../components/Avatar.vue'
 import StatePanel from '../components/StatePanel.vue'
 import PhotoViewer from '../components/PhotoViewer.vue'
@@ -90,7 +90,7 @@ async function remove(){if(!post.value||!owner.value)return;deleting.value=true;
   <template v-if="post&&!loading">
    <div class="post-detail">
     <div class="detail-media">
-     <div class="detail-photo"><MediaVideo v-if="post.images[imageIndex]&&isVideo(post.images[imageIndex])" :key="post.images[imageIndex]!.id" :media="post.images[imageIndex]!" :private="post.status!=='published'" :active="!viewerOpen"/><button v-else-if="post.images?.length" type="button" class="photo-enlarge" aria-label="Открыть фотографию на весь экран" @click="viewerOpen=true"><Photo :src="post.images?.[imageIndex]?.full_url||post.images?.[imageIndex]?.preview_url" :alt="post.title" loading="eager"/><span class="enlarge-hint" aria-hidden="true">⤢</span></button><Photo v-else :alt="post.title"/><span v-if="post.images?.length>1" class="photo-number">{{imageIndex+1}} / {{post.images.length}}</span></div>
+     <div class="detail-photo"><MediaVideo v-if="post.images[imageIndex]&&isVideo(post.images[imageIndex])" :key="post.images[imageIndex]!.id" :media="post.images[imageIndex]!" :private="post.status!=='published'" :active="!viewerOpen"/><button v-else-if="post.images?.length" type="button" class="photo-enlarge" :aria-label="isPanorama(post.images?.[imageIndex])?'Открыть панораму 360°':'Открыть фотографию на весь экран'" @click="viewerOpen=true"><Photo :src="isPanorama(post.images?.[imageIndex])?post.images?.[imageIndex]?.preview_url:post.images?.[imageIndex]?.full_url||post.images?.[imageIndex]?.preview_url" :alt="post.title" loading="eager"/><span class="enlarge-hint" aria-hidden="true">{{isPanorama(post.images?.[imageIndex])?'360°':'⤢'}}</span></button><Photo v-else :alt="post.title"/><span v-if="post.images?.length>1" class="photo-number">{{imageIndex+1}} / {{post.images.length}}</span></div>
      <div v-if="post.images?.length>1" class="thumbnail-row"><button v-for="(image,i) in post.images" :key="image.id" :aria-label="'Кадр '+(i+1)" :aria-pressed="i===imageIndex" :class="{active:i===imageIndex}" @click="imageIndex=i"><Photo :src="image.thumb_url" :alt="'Кадр '+(i+1)"/><MediaBadge :media="image"/></button></div>
     </div>
     <div class="detail-content">

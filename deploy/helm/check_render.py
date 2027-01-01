@@ -65,7 +65,7 @@ def check(docs,local=False,multi=False,tracing=False):
             assert dep['spec']['strategy']['rollingUpdate']=={'maxUnavailable':0,'maxSurge':1}
     for comp in ('backend','worker'):
         pod=workload(docs,comp); volume=next(x for x in pod['volumes'] if x['name']=='media'); assert volume['persistentVolumeClaim']['claimName']=='instamaps-media'
-        mount=next(x for x in pod['containers'][0]['volumeMounts'] if x['name']=='media'); assert bool(mount.get('readOnly',False))==(comp=='worker')
+        mount=next(x for x in pod['containers'][0]['volumeMounts'] if x['name']=='media'); assert not bool(mount.get('readOnly',False)), 'API stages originals and worker writes normalized derivatives only on the private media PVC'
     assert docs['PersistentVolumeClaim','instamaps-media']['spec']['accessModes']==['ReadWriteMany' if multi else 'ReadWriteOnce']
     api_env=env(workload(docs,'backend')['containers'][0]); assert 'secretKeyRef' in api_env['JWT_SECRET']['valueFrom']
     assert 'secretKeyRef' in api_env['CACHE_REDIS_URL']['valueFrom']

@@ -33,7 +33,7 @@ spec:
     spec:
       {{- include "instamaps.topologySpread" (dict "root" $root "component" $component) | nindent 6 }}
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 90
+      terminationGracePeriodSeconds: {{ ternary 240 90 (eq $component "worker") }}
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
@@ -85,7 +85,7 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             {{- if eq $component "worker" }}
-            - {name: media, mountPath: /data/media, readOnly: true}
+            - {name: media, mountPath: /data/media}
             {{- end }}
             {{- if and (ne $component "worker") (not $root.Values.development.enabled) $root.Values.external.kafkaCASecretName }}
             - {name: kafka-ca, mountPath: /etc/instamaps-kafka-ca, readOnly: true}

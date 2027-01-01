@@ -10,6 +10,7 @@ from celery import Celery, signals
 from psycopg.types.json import Jsonb
 from db import connect, ensure_schema
 from domain import analyze_media, parse_event, EVENT_TYPES
+from media_processor import process_upload,cleanup_job,InvalidMedia,MediaBusy
 from metrics import ACTIVE_JOBS, JOB_OUTCOMES, JOB_DURATION, LAST_LOOP, start_metrics
 from telemetry import celery_trace_headers, configure_tracing, traceparent_from_headers, trace_span
 import json
@@ -93,10 +94,18 @@ def run_job(event_id: str) -> tuple[str,str,int]:
         if row['status'] in {'succeeded','failed'}:
             return kind,'duplicate',row['attempts']
         attempt = row['attempts'] + 1
+        upload_id=None
         try:
             with db.transaction():
                 payload = parse_event(json.dumps(row['payload']).encode())
-                if kind == 'media.uploaded':
+                if kind == 'media.process_requested':
+                    upload_id=payload['job_id']
+                    # Visible state is committed separately, while the event
+                    # receipt lock prevents concurrent processing of this task.
+                    with connect() as marker:
+                        marker.execute("UPDATE instamaps_v3.media_upload_jobs SET status='processing',updated_at=now() WHERE id=%s AND status IN ('queued','processing')",(upload_id,))
+                    result=process_upload(db,upload_id)
+                elif kind == 'media.uploaded':
                     # Only the durable media record chooses remote credentials/location.
                     media=db.execute('SELECT storage_id,kind FROM instamaps_v3.media WHERE id=%s',(payload['media_id'],)).fetchone()
                     if media is None:
@@ -107,7 +116,13 @@ def run_job(event_id: str) -> tuple[str,str,int]:
                     result=project_post(db,payload['post_id'])
         except Exception as exc:
             # Retain only class, not file paths, tokens, SQL, or photo data.
-            status = 'failed' if attempt >= 5 else 'retrying'
+            if isinstance(exc,MediaBusy):attempt=row['attempts']
+            status = 'failed' if isinstance(exc,InvalidMedia) or attempt >= 5 else 'retrying'
+            if upload_id is not None:
+                db.execute("""UPDATE instamaps_v3.media_upload_jobs SET status=%s,error_code=%s,updated_at=now()
+                    WHERE id=%s AND status IN ('queued','processing')""",
+                    ('failed' if status=='failed' else 'queued',
+                     ('invalid_media' if isinstance(exc,InvalidMedia) else 'processing_failed') if status=='failed' else None,upload_id))
             log.warning('Job processing %s: %s',status,type(exc).__name__)
             db.execute("""UPDATE public.instamaps_event_jobs SET status=%s,attempts=%s,last_error=%s,updated_at=now(),
                 completed_at=CASE WHEN %s='failed' THEN now() ELSE NULL END WHERE event_id=%s""",
@@ -116,6 +131,30 @@ def run_job(event_id: str) -> tuple[str,str,int]:
         db.execute("""UPDATE public.instamaps_event_jobs SET status='succeeded',attempts=%s,result=%s,last_error=NULL,
             updated_at=now(),completed_at=now() WHERE event_id=%s""",(attempt,Jsonb(result),event_id))
         return kind,'succeeded',attempt
+
+
+@app.task(name='instamaps.cleanup_media_uploads',ignore_result=True)
+def cleanup_uploads(limit=8):
+    # Staging was interrupted before a durable event or the owner was removed.
+    # Active processing rows are locked by the receipt worker and skipped.
+    try:
+        with connect() as db:
+            db.execute("""WITH stale AS (
+              SELECT id FROM instamaps_v3.media_upload_jobs
+              WHERE (status='staging' AND updated_at < now()-interval '20 minutes')
+                 OR (owner_id IS NULL AND status<>'failed')
+              ORDER BY updated_at LIMIT 32 FOR UPDATE SKIP LOCKED
+            ) UPDATE instamaps_v3.media_upload_jobs j SET status='failed',error_code='processing_failed',
+                cleanup_pending=true,updated_at=now() FROM stale WHERE j.id=stale.id""")
+        for _ in range(max(1,min(16,int(limit)))):
+            with connect() as db:
+                row=db.execute("""SELECT id FROM instamaps_v3.media_upload_jobs WHERE cleanup_pending
+                    AND status IN ('ready','failed') ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+                if row is None:break
+                cleanup_job(db,row['id'])
+    except Exception as exc:
+        # Cleanup stays durable; a later scheduled pass retries if storage is down.
+        log.warning('Media cleanup deferred: %s',type(exc).__name__)
 
 
 @app.task(bind=True, name='instamaps.process_event', max_retries=None)
@@ -145,7 +184,14 @@ def process_event(self,event_id: str):
             span.outcome(outcome)
             JOB_OUTCOMES.labels(metric_type,outcome).inc()
             JOB_DURATION.labels(metric_type).observe(time.monotonic()-start)
+            if kind=='media.process_requested' and outcome in ('succeeded','failed','duplicate'):
+                try:
+                    with connect() as db:
+                        row=db.execute('SELECT payload FROM public.instamaps_event_jobs WHERE event_id=%s',(event_id,)).fetchone()
+                        if row is not None:cleanup_job(db,row['payload']['job_id'])
+                except Exception as exc:
+                    log.warning('Media cleanup deferred: %s',type(exc).__name__)
             if outcome == 'retrying':
-                raise self.retry(exc=RuntimeError('Transient event processing error'),countdown=min(60,2**attempt),headers=retry_headers)
+                raise self.retry(exc=RuntimeError('Transient event processing error'),countdown=max(5,min(60,2**attempt)),headers=retry_headers)
             return outcome
 

@@ -10,7 +10,10 @@ def main():
     key=os.environ.get('MEDIA_DEV_ACCESS_KEY'); secret=os.environ.get('MEDIA_DEV_SECRET_KEY')
     if not key or not secret:
         raise SystemExit('Run python infra/setup-media-store.py first')
-    client=boto3.client('s3',endpoint_url='http://minio:9000',region_name='us-east-1',aws_access_key_id=key,aws_secret_access_key=secret,config=Config(signature_version='s3v4',s3={'addressing_style':'path'},connect_timeout=3,read_timeout=5,retries={'max_attempts':0}))
+    endpoint=os.getenv('MEDIA_DEV_S3_ENDPOINT','http://minio:9000')
+    if endpoint not in ('http://minio:9000','http://s3-test:8333'):
+        raise SystemExit('Invalid development object store endpoint')
+    client=boto3.client('s3',endpoint_url=endpoint,region_name='us-east-1',aws_access_key_id=key,aws_secret_access_key=secret,config=Config(signature_version='s3v4',s3={'addressing_style':'path'},connect_timeout=3,read_timeout=5,retries={'max_attempts':0}))
     for _ in range(40):
         try:
             client.list_buckets()

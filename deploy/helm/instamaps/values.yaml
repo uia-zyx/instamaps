@@ -82,7 +82,7 @@ dispatcher:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: 500m, memory: 384Mi}
 
-# Two workloads share media (API writes, worker mounts read-only). RWO is valid only on one node.
+# Two workloads share private media (API stages uploads, worker writes verified derivatives). RWO is valid only on one node.
 # A multi-node installation MUST use RWX (e.g. CSI NFS/EFS) or explicitly colocate workloads.
 media:
   existingClaim: ""

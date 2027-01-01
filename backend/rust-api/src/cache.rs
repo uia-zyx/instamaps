@@ -39,7 +39,7 @@ impl QueryKey {
     fn stripe(&self)->usize {usize::from(self.0[0])%STRIPES}
     pub(crate) fn redis_key(&self,revision:Uuid)->String {
         // Bump this format version if public response structure changes.
-        let mut key=format!("instamaps:public-feed:v3:{revision}:");
+        let mut key=format!("instamaps:public-feed:v4:{revision}:");
         for b in self.0{let _=write!(key,"{b:02x}");}
         key
     }
@@ -188,9 +188,17 @@ fn media_path(value:Option<&Value>,id:&str,suffix:&str)->bool{
         .and_then(|v|v.strip_prefix(id))==Some(suffix)
 }
 fn public_media(value:&Value)->bool{
-    if !known_keys(value,&["id","thumb_url","preview_url","full_url","kind","mime_type","width","height","duration_ms","video_url"]){return false}
+    if !known_keys(value,&["id","thumb_url","preview_url","full_url","kind","mime_type","width","height","duration_ms","video_url","projection"]){return false}
     let Some(id)=value.get("id").and_then(Value::as_str).filter(|id|canonical_media_id(id)) else{return false};
-    if !["width","height"].iter().all(|field|value.get(*field).and_then(Value::as_u64).is_some_and(|n|(1..=4096).contains(&n)))
+    let Some(width)=value.get("width").and_then(Value::as_u64) else{return false};
+    let Some(height)=value.get("height").and_then(Value::as_u64) else{return false};
+    let projection=value.get("projection").and_then(Value::as_str);
+    let dimensions=match projection{
+        Some("flat")=>(1..=4096).contains(&width)&&(1..=4096).contains(&height),
+        Some("equirectangular")=>(1..=8192).contains(&width)&&(1..=4096).contains(&height)&&width==height*2&&value.get("kind").and_then(Value::as_str)==Some("image"),
+        _=>false,
+    };
+    if !dimensions
         ||!media_path(value.get("thumb_url"),id,"-thumb.jpg")
         ||!media_path(value.get("preview_url"),id,"-preview.jpg"){return false}
     match (value.get("kind").and_then(Value::as_str),value.get("mime_type").and_then(Value::as_str)){
@@ -255,7 +263,7 @@ mod tests {
         assert_eq!(a,b);assert_ne!(a.redis_key(r1),a.redis_key(r2));
         assert_ne!(a,QueryKey::new(&json!({"search":"other","offset":0,"limit":20})));
         assert!(!a.redis_key(r1).contains("private literal"));
-        assert!(a.redis_key(r1).starts_with("instamaps:public-feed:v3:"));
+        assert!(a.redis_key(r1).starts_with("instamaps:public-feed:v4:"));
     }
     #[test]
     fn bounded_json_caps_serialization_buffer(){
@@ -276,11 +284,11 @@ mod tests {
     #[test]
     fn public_mixed_media_matches_migration_and_rejects_unexpected_or_unsafe_metadata(){
         let id="4087441b-d494-4e1f-b51b-a9068a4bbc91";
-        let photo=json!({"id":id,"kind":"image","mime_type":"image/jpeg","width":640,"height":480,
+        let photo=json!({"id":id,"kind":"image","mime_type":"image/jpeg","projection":"flat","width":640,"height":480,
             "thumb_url":format!("/media/{id}-thumb.jpg"),"preview_url":format!("/media/{id}-preview.jpg"),
             "full_url":format!("/media/{id}.jpg"),"duration_ms":null,"video_url":null});
         let video_id="4087441b-d494-4e1f-b51b-a9068a4bbc92";
-        let video=json!({"id":video_id,"kind":"video","mime_type":"video/mp4","width":128,"height":96,
+        let video=json!({"id":video_id,"kind":"video","mime_type":"video/mp4","projection":"flat","width":128,"height":96,
             "thumb_url":format!("/media/{video_id}-thumb.jpg"),"preview_url":format!("/media/{video_id}-preview.jpg"),
             "full_url":format!("/media/{video_id}.mp4"),"duration_ms":1000,"video_url":format!("/media/{video_id}.mp4")});
         let value=json!({"posts":[{"status":"published","liked_by_me":false,"bookmarked_by_me":false,
@@ -295,6 +303,14 @@ mod tests {
         ]{
             let mut corrupted=value.clone();corrupted["posts"][0]["images"][1][field]=invalid;assert!(!public_payload(&corrupted),"{field}");
         }
+        let mut pano=value.clone();
+        pano["posts"][0]["images"][0]["projection"]=json!("equirectangular");
+        pano["posts"][0]["images"][0]["width"]=json!(8192);
+        pano["posts"][0]["images"][0]["height"]=json!(4096);
+        assert!(public_payload(&pano));
+        let mut bad_ratio=pano.clone();bad_ratio["posts"][0]["images"][0]["height"]=json!(4095);assert!(!public_payload(&bad_ratio));
+        let mut video_pano=value.clone();video_pano["posts"][0]["images"][1]["projection"]=json!("equirectangular");video_pano["posts"][0]["images"][1]["width"]=json!(192);assert!(!public_payload(&video_pano));
+        let mut prior=value.clone();prior["posts"][0]["images"][0].as_object_mut().unwrap().remove("projection");assert!(!public_payload(&prior));
         let mut legacy=value.clone();
         let image=legacy["posts"][0]["images"][0].as_object_mut().unwrap();
         for field in ["kind","mime_type","width","height","duration_ms","video_url"]{image.remove(field);}

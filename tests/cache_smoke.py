@@ -58,14 +58,15 @@ def verify():
     assert 'email' not in first['author']
     assert first['reactions']==[] and first['my_reaction'] is None
     assert [item['kind'] for item in first['images']]==['image','video']
+    assert [item['projection'] for item in first['images']]==['flat','flat']
     assert first['images'][0]['video_url'] is None and first['images'][1]['video_url']==video['full_url']
     assert first['images'][1]['duration_ms']==video['duration_ms']
     assert row(alias, pid) == first, 'normalized aliases/defaults must share the same result'
     after = counts()
     assert after['miss'] > before['miss'] and after['hit'] > before['hit'], (before,after)
     revision = generation()
-    keys = redis('--scan','--pattern',f'instamaps:public-feed:v3:{revision}:*').splitlines()
-    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v3:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
+    keys = redis('--scan','--pattern',f'instamaps:public-feed:v4:{revision}:*').splitlines()
+    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v4:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
     for key in keys:
         assert marker not in key and 0 < int(redis('TTL',key)) <= 60
     # Verify a rolled-back SQL mutation does not change the transactionally committed revision.
@@ -160,7 +161,7 @@ def verify():
     # Save the old response so a Redis restart that restores stale cache data can be tested explicitly.
     stale_revision = generation()
     row(path,pid)
-    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v3:{stale_revision}:*').splitlines()
+    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v4:{stale_revision}:*').splitlines()
     stale = [(k, redis('GET',k)) for k in stale_keys]
     assert stale and any(pid in [int(p['id']) for p in json.loads(v)['posts']] for _,v in stale)
     compose('stop','-t','5','cache')

@@ -1,7 +1,7 @@
 import { reactive, readonly } from 'vue'
 
 export type Location = {type:'Point';coordinates:[number,number]}
-export type Media = {id:string;thumb_url:string;preview_url:string;full_url:string;kind?:'image'|'video';mime_type?:string;width?:number;height?:number;duration_ms?:number|null;video_url?:string|null}
+export type Media = {id:string;thumb_url:string;preview_url:string;full_url:string;kind?:'image'|'video';mime_type?:string;width?:number;height?:number;duration_ms?:number|null;video_url?:string|null;projection?:'flat'|'equirectangular'}
 export type User = {id:number;username:string;email?:string;bio?:string;avatar_url?:string;created_at?:string}
 export type Comment = {id:string|number;userId:string|number;user:string;text:string;createdAt:string}
 export type Post = {
