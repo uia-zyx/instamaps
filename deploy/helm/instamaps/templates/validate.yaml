@@ -27,3 +27,26 @@
   {{- if not (has .Values.tracing.sampler (list "parentbased_traceidratio" "parentbased_always_on" "parentbased_always_off" "traceidratio" "always_on" "always_off")) }}{{ fail "unsupported OpenTelemetry sampler" }}{{ end -}}
   {{- if and (hasSuffix "traceidratio" .Values.tracing.sampler) (not (regexMatch "^(0([.][0-9]+)?|1([.]0+)?)$" (toString .Values.tracing.samplerArg))) }}{{ fail "tracing.samplerArg must be between 0 and 1" }}{{ end -}}
 {{- end -}}
+
+
+{{- if not (regexMatch "^[a-z0-9_-]{1,32}$" .Values.media.defaultStore) }}
+  {{- fail "media.defaultStore must be a stable lowercase storage ID" }}
+{{- end }}
+{{- if hasKey .Values.media.stores "local" }}
+  {{- fail "local is reserved for the existing shared media volume" }}
+{{- end }}
+{{- if and (ne .Values.media.defaultStore "local") (not (hasKey .Values.media.stores .Values.media.defaultStore)) }}
+  {{- fail "media.defaultStore must name a configured store" }}
+{{- end }}
+{{- if and (gt (len .Values.media.stores) 0) (not .Values.media.credentialsSecretName) }}
+  {{- fail "media.credentialsSecretName is required for remote stores" }}
+{{- end }}
+{{- range $id,$cfg := .Values.media.stores }}
+  {{- if not (regexMatch "^[a-z0-9_-]{1,32}$" $id) }}{{- fail "invalid media storage ID" }}{{- end }}
+  {{- if not (hasPrefix "https://" $cfg.endpoint) }}
+    {{- if not (and $.Values.development.enabled $cfg.allow_http (hasPrefix "http://" $cfg.endpoint)) }}{{- fail "remote media store endpoint requires HTTPS (HTTP only explicit development)" }}{{- end }}
+  {{- end }}
+  {{- range $key := list "access_key_env" "secret_key_env" }}
+    {{- if not (regexMatch "^MEDIA_[A-Z0-9_]+$" (index $cfg $key | default "")) }}{{- fail "storage credential keys must reference MEDIA_* secret environment variables" }}{{- end }}
+  {{- end }}
+{{- end }}

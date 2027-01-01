@@ -29,6 +29,15 @@ class EventTests(unittest.TestCase):
         for name in ('../../a.jpg','/etc/passwd',f'{self.media}.png',f'{uuid4()}.jpg'):
             with self.assertRaises(ValueError):
                 parse_event(self.pack(type='media.uploaded',media_id=self.media,relative_path=name))
+    def test_video_event_and_poster_analysis(self):
+        payload=parse_event(self.pack(type='media.uploaded',media_id=self.media,relative_path=f'{self.media}.mp4',kind='video',storage_id='archive',private='discard'))
+        self.assertEqual(payload['kind'],'video');self.assertEqual(payload['storage_id'],'archive');self.assertNotIn('private',payload)
+        with TemporaryDirectory() as folder:
+            poster=Path(folder)/f'{self.media}-preview.jpg';Image.new('RGB',(16,12),(30,60,90)).save(poster)
+            result=analyze_media(Path(folder),payload,kind='video')
+            self.assertEqual(result['analysis_source'],'video_poster');self.assertEqual((result['width'],result['height']),(16,12))
+        for fields in [dict(kind='video',relative_path=f'{self.media}.jpg'),dict(kind='image',relative_path=f'{self.media}.mp4'),dict(kind='video',relative_path=f'{self.media}.mp4',storage_id='../escape')]:
+            with self.assertRaises(ValueError):parse_event(self.pack(type='media.uploaded',media_id=self.media,**fields))
     def test_real_jpeg_analysis(self):
         payload=parse_event(self.pack(type='media.uploaded',media_id=self.media,relative_path=f'{self.media}.jpg'))
         with TemporaryDirectory() as folder:
@@ -50,3 +59,4 @@ class EventTests(unittest.TestCase):
             with self.assertRaises(ValueError): analyze_media(Path(folder),payload)
 
 if __name__=='__main__': unittest.main()
+

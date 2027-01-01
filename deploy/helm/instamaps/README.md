@@ -116,3 +116,8 @@ python deploy/helm/check_render.py --helm helm
 ```
 
 The structural checker requires PyYAML (`python -m pip install PyYAML==6.0.2`). Template checks verify selectors, role-specific secret references, media volumes and scaling constraints. They do not prove a cluster rollout. For live cluster acceptance, use the local instructions and exercise API registration, feed/post/media, real Kafka/Celery events and authenticated WebSocket reconnect. A cloud cluster is not required for local validation.
+
+
+### Private media stores
+
+`media.defaultStore` defaults to `local`; existing local files remain valid and continue to use the PVC. To place new uploads on operator-managed private S3-compatible servers, set `media.stores` to a map of stable IDs with `endpoint`, `bucket`, `region`, `access_key_env`, `secret_key_env` (optional `token_env`, `virtual_hosted_style`, `allow_http`) and set `media.credentialsSecretName` to a pre-existing Secret with the referenced `MEDIA_*` keys. Only backend/worker receive the secret. No credentials in values or object URLs in API responses. HTTPS is required outside explicit local development. Keep previously referenced stores configured when switching defaults; do not delete their buckets. The chart does not provision external S3 or migrate historical objects. Local PVC access-mode restrictions still apply. See repository `docs/media-storage.md` for deployment, example, CI test and backup notes.

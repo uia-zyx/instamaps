@@ -6,6 +6,7 @@ import {setBookmark} from '../social-api'
 import Icon from './Icon.vue'
 import Avatar from './Avatar.vue'
 import Photo from './Photo.vue'
+import MediaBadge from './MediaBadge.vue'
 type SocialPost=Post&{bookmarked_by_me?:boolean;comments_count?:number}
 const props=defineProps<{post:SocialPost}>()
 const emit=defineEmits<{updated:[post:SocialPost]}>()
@@ -36,6 +37,7 @@ async function share(){
   <div class="photo-stage">
    <RouterLink class="post-image" :to="{name:'post',params:{id:post.id}}" :aria-label="'Открыть публикацию: '+post.title">
     <Photo :src="post.images?.[0]?.preview_url || post.images?.[0]?.thumb_url" :alt="post.title"/>
+   <MediaBadge :media="post.images?.[0]"/>
    </RouterLink>
    <div class="photo-overlay-top">
     <RouterLink class="photo-author glass-overlay" :to="{name:'profile',params:{id:post.author.id}}"><Avatar :name="post.author.username" :url="post.author.avatar_url" :size="34"/><span><strong>{{post.author.username}}</strong><small>{{formatDate(post.created_at)}}</small></span></RouterLink>
@@ -64,7 +66,7 @@ async function share(){
 </template>
 
 <style scoped>
-.photo-actions :is(button,a){min-height:40px;min-width:40px;justify-content:center;}
+.post-image :deep(.media-badge){top:auto;bottom:72px;right:12px}.photo-actions :is(button,a){min-height:40px;min-width:40px;justify-content:center;}
 .photo-actions{gap:4px;}
 .photo-author,.photo-actions,.photo-geo{background-color:#17171de0;}
 @media (max-width:680px){.photo-actions :is(button,a){min-width:44px;min-height:44px;} .photo-actions{gap:2px;}}

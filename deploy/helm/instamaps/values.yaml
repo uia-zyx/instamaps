@@ -78,6 +78,14 @@ media:
   singleNode: true
   retainOnUninstall: true
   nodeSelector: {} # set matching node labels for RWO on a multi-node development cluster
+  # Default applies only to new uploads; existing local objects remain on this PVC.
+  defaultStore: local
+  # Operator-managed S3-compatible endpoints/buckets. No credentials in Helm values!
+  stores: {}
+  # e.g. archive: {endpoint: "https://s3.example.net", bucket: instamaps-media, region: us-east-1, access_key_env: MEDIA_ARCHIVE_ACCESS_KEY, secret_key_env: MEDIA_ARCHIVE_SECRET_KEY}
+  credentialsSecretName: "" # keys named exactly as *_env fields; only API and worker mount env
+  stagingSizeLimit: 512Mi # backend temp storage including bounded video transcodes
+  workerStagingSizeLimit: 512Mi
 
 service:
   type: ClusterIP
@@ -130,3 +138,4 @@ development:
   redisBroker: {image: "redis:7.4.4-alpine", size: 2Gi}
   redisCache: {image: "redis:7.4.4-alpine", maxMemory: 128mb}
   kafka: {image: "apache/kafka:3.9.1", size: 3Gi}
+

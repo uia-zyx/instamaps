@@ -241,7 +241,7 @@ pub(crate) async fn update_me(State(s):State<AppState>,headers:HeaderMap,Json(bo
         if v.is_empty() { avatar=Some(None); }
         else {
             let asset=v.strip_prefix("/media/").and_then(crate::media::parse_filename).ok_or(ApiError::bad("Avatar must be an owned uploaded image"))?;
-            let owned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.media WHERE id=$1 AND owner_id=$2)")
+            let owned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.media WHERE id=$1 AND owner_id=$2 AND kind='image')")
                 .bind(asset.0).bind(id).fetch_one(&s.db).await?;
             if !owned {return Err(ApiError::forbidden());}
             avatar=Some(Some(format!("/media/{}-thumb.jpg",asset.0)));

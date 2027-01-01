@@ -44,6 +44,7 @@ async function fixture(page){
   const cm=path.match(/^\/api\/v1\/posts\/(\d+)\/comments\/(\d+)$/);
   if(cm){const p=posts.find(p=>p.id===Number(cm[1]));const c=p.comments.find(c=>String(c.id)===cm[2]);if(!c)return respond({detail:'Не найден'},404);if(method==='PATCH'){c.text=route.request().postDataJSON().text;c.editedAt=now;return respond(c)}if(method==='DELETE'){p.comments=p.comments.filter(x=>x!==c);return route.fulfill({status:204,body:''})}}
   if(path.match(/^\/api\/v1\/users\/\d+$/))return respond(profiles.find(p=>p.id===Number(path.split('/').pop()))||currentUser)
+  if(path==='/api/v1/search'&&method==='POST'){const body=route.request().postDataJSON();const q=(body.q||'').toLowerCase();const found=posts.filter(p=>p.status==='published'&&(!q||[p.title,p.description,p.place_name,...p.tags].join(' ').toLowerCase().includes(q)));const offset=body.offset||0,limit=body.limit||20;return respond({type:body.type,results:body.type==='posts'?found.slice(offset,offset+limit):[],total_count:body.type==='posts'?found.length:0,has_more:body.type==='posts'&&offset+limit<found.length})}
   if(path==='/api/v1/posts'){
    if(method==='POST'){
     const p={...route.request().postDataJSON(),id:Math.max(...posts.map(p=>p.id))+1,author:currentUser,images:[{id:'uploaded',preview_url:'/fixture-photo/1.svg',thumb_url:'/fixture-photo/1.svg',full_url:'/fixture-photo/1.svg'}],comments:[],likes_count:0,views:0,created_at:now};posts.unshift(p);return respond(p,201)

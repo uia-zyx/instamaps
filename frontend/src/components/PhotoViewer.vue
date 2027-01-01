@@ -2,14 +2,16 @@
 import {nextTick,onBeforeUnmount,ref,watch} from 'vue'
 import type {Media} from '../api'
 import Photo from './Photo.vue'
+import MediaVideo from './MediaVideo.vue'
+import {isVideo} from '../media-api'
 import Icon from './Icon.vue'
-const props=defineProps<{open:boolean;images:Media[];title:string;index:number}>()
+const props=defineProps<{open:boolean;images:Media[];title:string;index:number;private?:boolean}>()
 const emit=defineEmits<{close:[];change:[index:number]}>()
 const dialog=ref<HTMLDialogElement>(),closeButton=ref<HTMLButtonElement>(),zoom=ref(false)
 let trigger:HTMLElement|null=null
 function shift(delta:number){if(props.images.length<2)return;emit('change',(props.index+delta+props.images.length)%props.images.length)}
 function dismiss(){emit('close')}
-function keydown(event:KeyboardEvent){if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();shift(event.key==='ArrowLeft'?-1:1)}}
+function keydown(event:KeyboardEvent){if(!(event.target instanceof HTMLVideoElement)&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();shift(event.key==='ArrowLeft'?-1:1)}}
 watch(()=>props.index,()=>{zoom.value=false})
 watch(()=>props.open,async open=>{
  await nextTick();if(!dialog.value)return
@@ -22,11 +24,11 @@ onBeforeUnmount(()=>dialog.value?.close())
  <dialog ref="dialog" class="photo-viewer" aria-label="Просмотр фотографий" @cancel.prevent="dismiss" @keydown="keydown" @click.self="dismiss">
   <header class="viewer-header"><strong>{{title}}</strong><span role="status">{{index+1}} / {{images.length}}</span><button ref="closeButton" type="button" class="viewer-control" aria-label="Закрыть просмотр" title="Закрыть (Esc)" @click="dismiss"><Icon name="close"/></button></header>
   <div class="viewer-body" :class="{zoomed:zoom}">
-   <Photo :src="images[index]?.full_url||images[index]?.preview_url" :alt="title+' · кадр '+(index+1)" loading="eager"/>
+   <MediaVideo v-if="open&&images[index]&&isVideo(images[index])" :key="images[index]!.id" :media="images[index]!" :private="private" :active="open"/><Photo v-else :src="images[index]?.full_url||images[index]?.preview_url" :alt="title+' · кадр '+(index+1)" loading="eager"/>
   </div>
   <footer class="viewer-controls">
    <button v-if="images.length>1" type="button" class="viewer-control" aria-label="Предыдущий кадр" @click="shift(-1)">←</button>
-   <button type="button" class="viewer-control viewer-zoom" :aria-pressed="zoom" @click="zoom=!zoom">{{zoom?'По размеру экрана':'Увеличить 2×'}}</button>
+   <button v-if="!isVideo(images[index])" type="button" class="viewer-control viewer-zoom" :aria-pressed="zoom" @click="zoom=!zoom">{{zoom?'По размеру экрана':'Увеличить 2×'}}</button>
    <button v-if="images.length>1" type="button" class="viewer-control" aria-label="Следующий кадр" @click="shift(1)">→</button>
   </footer>
  </dialog>

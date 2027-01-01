@@ -41,7 +41,7 @@ def row(path, pid, **kw):
 
 def verify():
     owner, me, _ = register('cacheowner')
-    viewer, _, _ = register('cacheviewer')
+    viewer, viewer_me, _ = register('cacheviewer')
     media = upload(owner, png(16, 16))['id']
     marker = f'Cache synthetic {RUN}'
     payload = {'title':marker, 'description':'Synthetic public cache smoke', 'status':'published', 'location':{'type':'Point','coordinates':[7.43,43.74]}, 'image_ids':[media]}
@@ -74,6 +74,41 @@ def verify():
     personal = row(path,pid,token=viewer)
     assert personal['liked_by_me'] is True and counts()['bypass'] > bypass
     assert row(path,pid)['liked_by_me'] is False
+
+    # Idempotent retransmissions must not rotate the global public revision and
+    # force every anonymous query to miss. Verify actual gateway + Redis metrics,
+    # not merely the unchanged like counter, including zero-row SQL UPDATE.
+    liked_generation = generation()
+    like_metrics = counts()
+    for _ in range(3):
+        repeated = request(f'/api/v1/posts/{pid}/like','POST',token=viewer,expected=(200,201,204))
+        assert repeated['liked_by_me'] and repeated['likes_count']==1
+        assert generation()==liked_generation
+        assert row(path,pid)['likes_count']==1
+    sql(f"UPDATE instamaps_v3.likes SET created_at=now() WHERE post_id={pid} AND user_id=0")
+    assert generation()==liked_generation
+    after_like_noops=counts()
+    assert after_like_noops['hit']>=like_metrics['hit']+3 and after_like_noops['miss']==like_metrics['miss'], (like_metrics,after_like_noops)
+    # A real mutation still invalidates transactionally; a rolled-back delete
+    # leaves the committed UUID and cache result unchanged.
+    sql(f"BEGIN; DELETE FROM instamaps_v3.likes WHERE post_id={pid} AND user_id={int(viewer_me['id'])}; ROLLBACK;")
+    assert generation()==liked_generation and row(path,pid)['likes_count']==1
+    request(f'/api/v1/posts/{pid}/like','DELETE',token=viewer,expected=(200,204))
+    unliked_generation=generation()
+    assert unliked_generation!=liked_generation and row(path,pid)['likes_count']==0
+    assert row(path,pid)['likes_count']==0  # warm the new generation
+    unlike_metrics=counts()
+    for _ in range(3):
+        repeated = request(f'/api/v1/posts/{pid}/like','DELETE',token=viewer,expected=(200,204))
+        assert not repeated['liked_by_me'] and repeated['likes_count']==0
+        assert generation()==unliked_generation
+        assert row(path,pid)['likes_count']==0
+    after_unlike_noops=counts()
+    assert after_unlike_noops['hit']>=unlike_metrics['hit']+3 and after_unlike_noops['miss']==unlike_metrics['miss'], (unlike_metrics,after_unlike_noops)
+    request(f'/api/v1/posts/{pid}/like','POST',token=viewer,expected=(200,201,204))
+    assert generation()!=unliked_generation and row(path,pid)['likes_count']==1
+    print('PASS: six duplicate like/unlike writes kept revision and six public cache hits; actual writes invalidated, rollback preserved',flush=True)
+
     request(f'/api/v1/posts/{pid}/comments','POST',{'text':'Cache comment'},token=viewer,expected=(200,201))
     assert any(c['text']=='Cache comment' for c in row(path,pid)['comments'])
     newname = me['username']+'_new'

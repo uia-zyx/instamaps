@@ -5,6 +5,7 @@ import {auth,logout} from './api'
 import Icon from './components/Icon.vue'
 import Avatar from './components/Avatar.vue'
 import {startMessaging,unreadMessages} from './messenger'
+import {handoffSmartSearch} from './intelligence-search'
 import {startNotifications,unreadNotifications} from './notifications'
 const route=useRoute(),router=useRouter()
 const dark=ref(localStorage.getItem('instamaps.theme')!=='light')
@@ -22,7 +23,7 @@ const nav=[
 ]
 const search=ref('')
 watch(()=>route.query.q,q=>{search.value=typeof q==='string'?q:''},{immediate:true})
-const submitSearch=()=>router.push({name:'search',query:{q:search.value.trim()||undefined}})
+const submitSearch=()=>{handoffSmartSearch(search.value.trim());search.value='';return router.push({name:'search'})}
 const content=ref<HTMLElement>()
 watch(()=>route.path,async(_,previous)=>{if(!previous||previous==='/'||route.name==='map'||route.name==='messages'||route.hash)return;await nextTick();content.value?.focus({preventScroll:true})})
 const title=computed(()=>String(route.meta.title||'InstaMaps'))

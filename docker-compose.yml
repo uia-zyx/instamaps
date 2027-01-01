@@ -10,6 +10,8 @@ x-app-env: &app-env
   <<: *otel-env
   DATABASE_URL: postgresql://instamaps:${POSTGRES_PASSWORD:?Run python infra/setup-env.py}@postgres:5432/instamaps
   MEDIA_DIR: /data/media
+  MEDIA_STORES_JSON: ${MEDIA_STORES_JSON:-}
+  MEDIA_DEFAULT_STORE: ${MEDIA_DEFAULT_STORE:-local}
 x-worker-env: &worker-env
   <<: *app-env
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -114,6 +116,9 @@ services:
     networks: [private]
   backend:
     build: ./backend/rust-api
+    env_file:
+      - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
+        required: false
     environment:
       <<: *app-env
       JWT_SECRET: ${JWT_SECRET:?Run python infra/setup-env.py}
@@ -125,7 +130,8 @@ services:
       PORT: 8000
     volumes: [media_v3_data:/data/media]
     restart: unless-stopped
-    stop_grace_period: 30s
+    stop_grace_period: 240s
+    tmpfs: [/tmp:size=384m]
     depends_on:
       postgres:
         condition: service_healthy
@@ -162,6 +168,9 @@ services:
       start_period: 15s
   worker:
     <<: *worker-service
+    env_file:
+      - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
+        required: false
     environment:
       <<: *worker-env
       OTEL_SERVICE_NAME: instamaps-worker
@@ -173,6 +182,30 @@ services:
       timeout: 10s
       retries: 6
       start_period: 20s
+  # Private disposable single-node S3 test server; never expose or use this as HA production.
+  minio:
+    profiles: [object-storage]
+    image: ${MEDIA_DEV_MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    env_file:
+      - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
+        required: false
+    entrypoint: [sh, -ec]
+    command: ['test -n "$${MEDIA_DEV_ACCESS_KEY:-}" && test -n "$${MEDIA_DEV_SECRET_KEY:-}"; export MINIO_ROOT_USER="$${MEDIA_DEV_ACCESS_KEY}" MINIO_ROOT_PASSWORD="$${MEDIA_DEV_SECRET_KEY}"; exec minio server /data --console-address :9001']
+    volumes: [minio_v3_media_data:/data]
+    networks: [private]
+    restart: unless-stopped
+  minio-init:
+    profiles: [object-storage]
+    build: ./worker
+    env_file:
+      - path: ${MEDIA_STORE_ENV_FILE:-.env.media}
+        required: false
+    command: [python, -m, storage_init]
+    depends_on:
+      minio:
+        condition: service_started
+    restart: 'no'
+    networks: [private]
   frontend:
     build:
       context: ./frontend
@@ -323,6 +356,8 @@ volumes:
   redis_v3_data:
   kafka_v3_data:
   media_v3_data:
+  minio_v3_media_data:
   prometheus_v3_data:
   grafana_v3_data:
   tempo_v3_data:
+

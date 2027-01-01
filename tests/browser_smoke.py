@@ -2,6 +2,7 @@
 """Chromium navigation against the actual Compose gateway, with original CI fixtures."""
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import quote
 from playwright.sync_api import sync_playwright, expect
@@ -80,7 +81,22 @@ def run(browser, viewport, prefix):
     snap(page, f'{prefix}-publish')
     if prefix == 'desktop':
         from integration_smoke import png
-        page.locator('input[type=file]').set_input_files({'name':'test-photo.png','mimeType':'image/png','buffer':png(640,420,2)})
+        from media_video_smoke import generate_video
+        page.get_by_label('Загрузить фотографии и видео').set_input_files([
+            {'name':'test-photo.png','mimeType':'image/png','buffer':png(640,420,2)},
+            {'name':'test-video.mp4','mimeType':'video/mp4','buffer':generate_video()},
+        ])
+        # Real Rust server processing must finish before publication.
+        expect(page.locator('.media-upload-item').filter(has_text='Готово')).to_have_count(2,timeout=120000)
+        page.get_by_label('Название нового альбома').fill('Browser test album')
+        page.get_by_role('button',name='Создать',exact=True).click()
+        expect(page.get_by_label('Добавить в альбом').locator('option',has_text='Browser test album')).to_have_count(1,timeout=20000)
+        expect(page.get_by_label('Добавить в альбом')).to_have_value(re.compile(r'^[1-9][0-9]*$'),timeout=10000)
+        album_id=page.get_by_label('Добавить в альбом').input_value()
+        assert album_id and album_id!='', 'new album not selected'
+        page.get_by_label('Переместить файл 2 раньше').click()
+        assert 'test-video.mp4' in page.locator('.media-upload-item').first.inner_text()
+        snap(page,'desktop-mixed-media-upload')
         page.get_by_placeholder('Название вашего кадра').fill('Browser integration test')
         publish=page.get_by_role('button',name='Опубликовать',exact=True)
         expect(publish).to_be_disabled()
@@ -92,7 +108,16 @@ def run(browser, viewport, prefix):
         page.get_by_role('button',name='Опубликовать',exact=True).click()
         page.wait_for_url('**/post/*',timeout=30000)
         expect(page.get_by_role('heading',name='Browser integration test',exact=True)).to_be_visible(timeout=15000)
+        expect(page.locator('video[controls]')).to_be_visible(timeout=20000)
+        assert page.locator('video[controls]').get_attribute('autoplay') is None
+        # The real gateway should serve the normalized MP4 and the private album.
+        # Browser video element uses native HTTP media requests, no bearer in URL.
+        expect(page.locator('video[controls]')).to_have_attribute('src',re.compile(r'/media/[^/]+\.mp4$'))
         snap(page,'desktop-published-from-ui')
+        page.goto(BASE+'/albums/'+album_id)
+        expect(page.get_by_role('heading',name='Browser test album')).to_be_visible(timeout=20000)
+        expect(page.get_by_role('link',name='Browser integration test')).to_be_visible(timeout=20000)
+        snap(page,'desktop-created-album')
     assert not runtime_errors, runtime_errors
     assert not api_errors, api_errors
     context.close()

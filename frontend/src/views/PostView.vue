@@ -4,6 +4,9 @@ import {useRoute,useRouter} from 'vue-router'
 import {auth,addComment,deletePost,errorText,formatDate,getComments,getPost,isOwner,normalizeCount,setLike,type Comment,type Post} from '../api'
 import Icon from '../components/Icon.vue'
 import Photo from '../components/Photo.vue'
+import MediaBadge from '../components/MediaBadge.vue'
+import MediaVideo from '../components/MediaVideo.vue'
+import {isVideo} from '../media-api'
 import Avatar from '../components/Avatar.vue'
 import StatePanel from '../components/StatePanel.vue'
 import PhotoViewer from '../components/PhotoViewer.vue'
@@ -85,8 +88,8 @@ async function remove(){if(!post.value||!owner.value)return;deleting.value=true;
   <template v-if="post&&!loading">
    <div class="post-detail">
     <div class="detail-media">
-     <div class="detail-photo"><button v-if="post.images?.length" type="button" class="photo-enlarge" aria-label="Открыть фотографию на весь экран" @click="viewerOpen=true"><Photo :src="post.images?.[imageIndex]?.full_url||post.images?.[imageIndex]?.preview_url" :alt="post.title" loading="eager"/><span class="enlarge-hint" aria-hidden="true">⤢</span></button><Photo v-else :alt="post.title"/><span v-if="post.images?.length>1" class="photo-number">{{imageIndex+1}} / {{post.images.length}}</span></div>
-     <div v-if="post.images?.length>1" class="thumbnail-row"><button v-for="(image,i) in post.images" :key="image.id" :aria-label="'Кадр '+(i+1)" :aria-pressed="i===imageIndex" :class="{active:i===imageIndex}" @click="imageIndex=i"><Photo :src="image.thumb_url" :alt="'Кадр '+(i+1)"/></button></div>
+     <div class="detail-photo"><MediaVideo v-if="post.images[imageIndex]&&isVideo(post.images[imageIndex])" :key="post.images[imageIndex]!.id" :media="post.images[imageIndex]!" :private="post.status!=='published'" :active="!viewerOpen"/><button v-else-if="post.images?.length" type="button" class="photo-enlarge" aria-label="Открыть фотографию на весь экран" @click="viewerOpen=true"><Photo :src="post.images?.[imageIndex]?.full_url||post.images?.[imageIndex]?.preview_url" :alt="post.title" loading="eager"/><span class="enlarge-hint" aria-hidden="true">⤢</span></button><Photo v-else :alt="post.title"/><span v-if="post.images?.length>1" class="photo-number">{{imageIndex+1}} / {{post.images.length}}</span></div>
+     <div v-if="post.images?.length>1" class="thumbnail-row"><button v-for="(image,i) in post.images" :key="image.id" :aria-label="'Кадр '+(i+1)" :aria-pressed="i===imageIndex" :class="{active:i===imageIndex}" @click="imageIndex=i"><Photo :src="image.thumb_url" :alt="'Кадр '+(i+1)"/><MediaBadge :media="image"/></button></div>
     </div>
     <div class="detail-content">
      <RouterLink class="author" :to="{name:'profile',params:{id:post.author.id}}"><Avatar :name="post.author.username" :url="post.author.avatar_url" :size="46"/><span><strong>{{post.author.username}}</strong><small>{{formatDate(post.created_at)}}</small></span></RouterLink>
@@ -110,7 +113,7 @@ async function remove(){if(!post.value||!owner.value)return;deleting.value=true;
     <RouterLink v-else class="button secondary" :to="{name:'auth',query:{next:route.fullPath}}">Войти, чтобы комментировать</RouterLink>
     <p v-if="commentError" class="inline-error" role="alert">{{commentError}} <button v-if="commentsFailed" class="text-btn" @click="loadComments()">Повторить</button></p>
    </div>
-   <PhotoViewer :open="viewerOpen" :images="post.images||[]" :title="post.title" :index="imageIndex" @close="viewerOpen=false" @change="imageIndex=$event"/>
+   <PhotoViewer :open="viewerOpen" :images="post.images||[]" :title="post.title" :index="imageIndex" :private="post.status!=='published'" @close="viewerOpen=false" @change="imageIndex=$event"/>
   </template>
  </section>
 </template>
@@ -121,3 +124,5 @@ async function remove(){if(!post.value||!owner.value)return;deleting.value=true;
 .enlarge-hint{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#141418c9;color:#fff;font-size:25px;border:1px solid #ffffff45;}
 #comments{scroll-margin-top:85px;}
 </style>
+
+<style scoped>.thumbnail-row button{position:relative}.thumbnail-row :deep(.media-badge){right:2px;top:2px;padding:2px;font-size:0}.detail-photo :deep(.media-video){aspect-ratio:4/3}</style>

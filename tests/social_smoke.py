@@ -76,6 +76,10 @@ def main():
     check_notifications(owner,friend,stranger,uid,peer_id,outsider['id'],pid)
     from following_feed_smoke import check_following_feed
     check_following_feed(owner,friend,stranger,uid,peer_id,outsider['id'])
+    from media_video_smoke import check_media_video
+    check_media_video(owner,friend,stranger)
+    from albums_smoke import check_albums
+    check_albums(owner,friend,stranger,uid,pid)
     from messaging_ws_smoke import check_ws
     check_ws(owner,friend,stranger,cid)
     from message_search_smoke import check_message_search

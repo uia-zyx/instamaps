@@ -1,4 +1,7 @@
 mod auth;
+mod storage;
+mod albums;
+mod search;
 mod cache;
 mod media;
 mod messages;
@@ -29,7 +32,7 @@ pub(crate) struct AppState {
     pub cache: Arc<cache::PublicCache>,
     pub messaging: Arc<messages::Messaging>,
     jwt_secret: Arc<Vec<u8>>,
-    media_dir: Arc<PathBuf>,
+    pub storage: Arc<storage::StorageRegistry>,
     pub metrics: Arc<metrics::Metrics>,
     pub password_slots: Arc<Semaphore>,
     pub media_slots: Arc<Semaphore>,
@@ -123,7 +126,12 @@ fn routes(s: AppState) -> Router {
         .route("/api/v1/posts/{id}/comments", get(posts::comments).post(posts::comment))
         .route("/api/v1/posts/{id}/comments/{comment_id}", axum::routing::patch(social::edit_comment).delete(social::delete_comment))
         .route("/api/v1/posts/{id}/bookmark", get(social::bookmark_state).post(social::bookmark_post).delete(social::unbookmark_post))
-        .route("/api/v1/media", post(media::upload).layer(DefaultBodyLimit::max(media::MAX_UPLOAD + 64 * 1024)))
+        .route("/api/v1/search",post(search::search).layer(DefaultBodyLimit::max(8192)))
+        .route("/api/v1/users/{id}/albums",get(albums::list))
+        .route("/api/v1/albums",post(albums::create))
+        .route("/api/v1/albums/{id}",get(albums::detail).patch(albums::update).delete(albums::remove))
+        .route("/api/v1/albums/{album_id}/posts/{post_id}",axum::routing::put(albums::add_post).delete(albums::remove_post))
+        .route("/api/v1/media", post(media::upload).layer(DefaultBodyLimit::max(media::MAX_UPLOAD + 1024 * 1024)))
         .route("/media/{filename}", get(media::serve))
         .fallback(|| async { ApiError::missing() })
         .layer(middleware::from_fn_with_state(s.clone(), metrics::observe))
@@ -143,6 +151,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if secret.as_bytes().len()<32 { return Err("JWT_SECRET must be at least 32 bytes".into()); }
     let media_dir = PathBuf::from(std::env::var("MEDIA_DIR").unwrap_or_else(|_| "/data/media".into()));
     tokio::fs::create_dir_all(&media_dir).await?;
+    let storage=Arc::new(storage::StorageRegistry::from_env(media_dir)?);
     let pool_max = std::env::var("DB_POOL_MAX").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(12).clamp(2,64);
     let db = PgPoolOptions::new().max_connections(pool_max).acquire_timeout(Duration::from_secs(5))
         .after_connect(|conn, _| Box::pin(async move {
@@ -153,7 +162,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!().run(&db).await?;
     let dummy_hash = auth::hash_password("dummy password for constant work").map_err(|_|"password initialization failed")?;
     let messaging=Arc::new(messages::Messaging::new(db.clone()));
-    let s = AppState { db, messaging, cache:Arc::new(cache::PublicCache::from_env()), jwt_secret: Arc::new(secret.into_bytes()), media_dir: Arc::new(media_dir),
+    let s = AppState { db, messaging, cache:Arc::new(cache::PublicCache::from_env()), jwt_secret: Arc::new(secret.into_bytes()), storage,
         metrics: Arc::new(metrics::Metrics::default()), password_slots: Arc::new(Semaphore::new(4)),
         media_slots: Arc::new(Semaphore::new(2)), dummy_hash: Arc::new(dummy_hash) };
     let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| "0.0.0.0:8000".into());

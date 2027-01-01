@@ -29,6 +29,7 @@ const router=createRouter({
     {path:'/messages',name:'messages',component:()=>import('./views/MessagesView.vue'),meta:{title:'Сообщения',private:true}},
     {path:'/notifications',name:'notifications',component:()=>import('./views/NotificationsView.vue'),meta:{title:'Уведомления',private:true}},
     {path:'/auth',name:'auth',component:()=>import('./views/AuthView.vue'),meta:{title:'Вход'}},
+    {path:'/albums/:id',name:'album',component:()=>import('./views/AlbumView.vue'),meta:{title:'Альбом'}},
     {path:'/profile/:id?',name:'profile',component:()=>import('./views/ProfileView.vue'),meta:{title:'Профиль'}},
     {path:'/post/:id',name:'post',component:()=>import('./views/PostView.vue'),meta:{title:'Публикация'}},
     {path:'/publish',name:'publish',component:()=>import('./views/PublishView.vue'),meta:{title:'Новая публикация',private:true}},

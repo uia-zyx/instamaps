@@ -96,7 +96,15 @@ def run_job(event_id: str) -> tuple[str,str,int]:
         try:
             with db.transaction():
                 payload = parse_event(json.dumps(row['payload']).encode())
-                result = analyze_media(Path(os.environ.get('MEDIA_DIR','/data/media')),payload) if kind == 'media.uploaded' else project_post(db,payload['post_id'])
+                if kind == 'media.uploaded':
+                    # Only the durable media record chooses remote credentials/location.
+                    media=db.execute('SELECT storage_id,kind FROM instamaps_v3.media WHERE id=%s',(payload['media_id'],)).fetchone()
+                    if media is None:
+                        result={'skipped':True,'reason':'media_removed'}
+                    else:
+                        result=analyze_media(Path(os.environ.get('MEDIA_DIR','/data/media')),payload,store_id=media['storage_id'],kind=media['kind'])
+                else:
+                    result=project_post(db,payload['post_id'])
         except Exception as exc:
             # Retain only class, not file paths, tokens, SQL, or photo data.
             status = 'failed' if attempt >= 5 else 'retrying'
@@ -140,3 +148,4 @@ def process_event(self,event_id: str):
             if outcome == 'retrying':
                 raise self.retry(exc=RuntimeError('Transient event processing error'),countdown=min(60,2**attempt),headers=retry_headers)
             return outcome
+

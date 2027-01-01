@@ -62,7 +62,15 @@ spec:
           ports: [{name: metrics, containerPort: {{ $port }}, protocol: TCP}]
           securityContext:
             {{- include "instamaps.appSecurity" $root | nindent 12 }}
+          {{- if and (eq $component "worker") $root.Values.media.credentialsSecretName }}
+          envFrom:
+            - secretRef:
+                name: {{ $root.Values.media.credentialsSecretName | quote }}
+          {{- end }}
           env:
+            {{- if eq $component "worker" }}
+            {{- include "instamaps.mediaEnv" $root | nindent 12 }}
+            {{- end }}
             {{- include "instamaps.workerEnv" (dict "root" $root "component" $component) | nindent 12 }}
             {{- include "instamaps.traceEnv" (dict "root" $root "service" $component) | nindent 12 }}
           resources:
@@ -100,7 +108,7 @@ spec:
             {{- end }}
       volumes:
         - name: tmp
-          emptyDir: {sizeLimit: 256Mi}
+          emptyDir: {sizeLimit: {{ ternary $root.Values.media.workerStagingSizeLimit "256Mi" (eq $component "worker") | quote }}}
         {{- if eq $component "worker" }}
         - name: media
           persistentVolumeClaim:
@@ -128,3 +136,4 @@ spec:
     {{- include "instamaps.selector" (dict "root" $root "component" $component) | nindent 4 }}
   ports: [{name: metrics, port: {{ $port }}, targetPort: metrics, protocol: TCP}]
 {{- end }}
+

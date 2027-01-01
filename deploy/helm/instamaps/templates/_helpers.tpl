@@ -109,3 +109,11 @@ seccompProfile:
   value: {{ .root.Values.tracing.samplerArg | quote }}
 {{- end }}
 {{- end -}}
+
+
+{{- define "instamaps.mediaEnv" -}}
+- name: MEDIA_DEFAULT_STORE
+  value: {{ .Values.media.defaultStore | quote }}
+- name: MEDIA_STORES_JSON
+  value: {{ toJson .Values.media.stores | quote }}
+{{- end -}}
