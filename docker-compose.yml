@@ -126,6 +126,7 @@ services:
       CACHE_REDIS_URL: ${CACHE_REDIS_URL-redis://cache:6379/0}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-30}
       INSTAMAPS_PUBLIC_ORIGIN: ${INSTAMAPS_PUBLIC_ORIGIN:-}
+      INSTAMAPS_NATIVE_CLIENTS: ${INSTAMAPS_NATIVE_CLIENTS:-0}
       RUST_LOG: ${RUST_LOG:-info}
       PORT: 8000
     volumes: [media_v3_data:/data/media]

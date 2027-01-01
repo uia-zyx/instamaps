@@ -37,9 +37,10 @@ def snap(page,name):
 
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(headless=True,args=['--no-sandbox','--enable-unsafe-swiftshader'])
+    browser=p.chromium.launch(headless=True,args=['--no-sandbox','--enable-unsafe-swiftshader','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])
     a=browser.new_context(viewport={'width':1440,'height':1000},reduced_motion='reduce')
     b=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce',is_mobile=True,has_touch=True)
+    a.grant_permissions(['camera','microphone'],origin=BASE)
     owner=a.new_page();peer=b.new_page();errors=[]
     for page in [owner,peer]:
         page.on('pageerror',lambda e: errors.append(str(e)))
@@ -74,6 +75,25 @@ with sync_playwright() as p:
     expect(owner.get_by_role('textbox',name='Текст сообщения')).to_have_count(0)
     owner.get_by_role('button',name='К последним сообщениям').click()
     expect(owner.get_by_role('textbox',name='Текст сообщения')).to_be_visible(timeout=15000)
+    # Real Chromium MediaRecorder with synthetic camera/microphone device;
+    # no physical camera or iOS hardware is needed or claimed.
+    owner.get_by_role('button',name='Записать видеосообщение').click()
+    owner.get_by_role('button',name='Начать запись').click()
+    stop=owner.get_by_role('button',name='Остановить',exact=True)
+    expect(stop).to_be_visible(timeout=15000)
+    owner.wait_for_timeout(1600)
+    stop.click()
+    rec=owner.locator('.video-note-recorder')
+    expect(rec.get_by_role('button',name='Отправить',exact=True)).to_be_visible(timeout=15000)
+    snap(owner,'desktop-video-note-preview')
+    rec.get_by_role('button',name='Отправить',exact=True).click()
+    expect(owner.locator('.video-note-bubble').last).to_be_visible(timeout=120000)
+    bubble=peer.locator('.video-note-bubble').last
+    expect(bubble).to_be_visible(timeout=120000)
+    bubble.get_by_role('button',name='Загрузить и воспроизвести видеосообщение').click()
+    expect(bubble.locator('video')).to_be_visible(timeout=15000)
+    assert bubble.locator('video').get_attribute('src').startswith('blob:')
+    snap(peer,'mobile-video-note')
     # Reload both sessions: message history lives in PostgreSQL, not in browser data.
     owner.reload();open_chat(owner,F['peer_username'])
     expect(owner.get_by_text('Real mobile reply',exact=True).last).to_be_visible(timeout=15000)

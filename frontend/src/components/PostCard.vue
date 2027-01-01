@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import {useRouter} from 'vue-router'
-import {auth,errorText,formatDate,getPost,normalizeCount,setLike,type Post} from '../api'
+import {auth,errorText,formatDate,getPost,normalizeCount,setLike,publicPageURL,type Post} from '../api'
 import {setBookmark} from '../social-api'
 import Icon from './Icon.vue'
 import Avatar from './Avatar.vue'
 import Photo from './Photo.vue'
 import MediaBadge from './MediaBadge.vue'
+import PostReactions from './PostReactions.vue'
 type SocialPost=Post&{bookmarked_by_me?:boolean;comments_count?:number}
 const props=defineProps<{post:SocialPost}>()
 const emit=defineEmits<{updated:[post:SocialPost]}>()
@@ -27,7 +28,7 @@ async function bookmark(){
  catch(e){error.value=errorText(e)}finally{bookmarkBusy.value=false}
 }
 async function share(){
- const url=new URL(router.resolve({name:'post',params:{id:props.post.id}}).href,location.origin).href
+ const url=publicPageURL('/post/'+props.post.id)
  try{if(navigator.share){await navigator.share({title:props.post.title,url})}else if(navigator.clipboard){await navigator.clipboard.writeText(url);shareStatus.value='Ссылка скопирована'}else{shareStatus.value=url}}
  catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))shareStatus.value='Откройте публикацию, чтобы скопировать ссылку'}
 }
@@ -56,7 +57,7 @@ async function share(){
    </div>
   </div>
   <div class="post-card-body">
-   <div class="photo-caption-head"><RouterLink class="post-title" :to="{name:'post',params:{id:post.id}}">{{post.title}}</RouterLink><span v-if="post.category" class="category">{{post.category}}</span></div>
+   <div class="photo-caption-head"><RouterLink class="post-title" :to="{name:'post',params:{id:post.id}}">{{post.title}}</RouterLink><span v-if="post.category" class="category">{{post.category}}</span><PostReactions :post="post" compact @updated="emit('updated',$event)"/></div>
    <p v-if="post.description" class="post-description">{{post.description}}</p>
    <div v-if="post.tags?.length" class="tags"><RouterLink v-for="tag in post.tags.slice(0,3)" :key="tag" :to="{name:'search',query:{q:tag}}">#{{tag}}</RouterLink></div>
    <p v-if="shareStatus" class="muted small" role="status">{{shareStatus}}</p>
@@ -71,4 +72,4 @@ async function share(){
 .photo-author,.photo-actions,.photo-geo{background-color:#17171de0;}
 @media (max-width:680px){.photo-actions :is(button,a){min-width:44px;min-height:44px;} .photo-actions{gap:2px;}}
 @media(max-width:350px){.photo-actions :is(button,a){min-width:40px;}}
-</style>
+.photo-caption-head :deep(.post-reactions){margin-left:auto}</style>

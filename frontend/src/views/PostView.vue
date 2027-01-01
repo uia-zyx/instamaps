@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {computed,ref,watch,onBeforeUnmount,nextTick,defineAsyncComponent} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {auth,addComment,deletePost,errorText,formatDate,getComments,getPost,isOwner,normalizeCount,setLike,type Comment,type Post} from '../api'
+import {publicPageURL,auth,addComment,deletePost,errorText,formatDate,getComments,getPost,isOwner,normalizeCount,setLike,type Comment,type Post} from '../api'
 import Icon from '../components/Icon.vue'
 import Photo from '../components/Photo.vue'
 import MediaBadge from '../components/MediaBadge.vue'
 import MediaVideo from '../components/MediaVideo.vue'
+import PostReactions from '../components/PostReactions.vue'
 import {isVideo} from '../media-api'
 import Avatar from '../components/Avatar.vue'
 import StatePanel from '../components/StatePanel.vue'
@@ -76,7 +77,8 @@ async function bookmark(){
  catch(e){actionError.value=errorText(e)}finally{bookmarkBusy.value=false}
 }
 async function share(){
- try{if(navigator.share){await navigator.share({title:post.value?.title,text:post.value?.description,url:location.href})}else if(navigator.clipboard){await navigator.clipboard.writeText(location.href);shareStatus.value='Ссылка скопирована'}else{shareStatus.value=location.href}}
+ if(!post.value)return;const url=publicPageURL('/post/'+post.value.id)
+ try{if(navigator.share){await navigator.share({title:post.value?.title,text:post.value?.description,url})}else if(navigator.clipboard){await navigator.clipboard.writeText(url);shareStatus.value='Ссылка скопирована'}else{shareStatus.value=url}}
  catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))shareStatus.value='Скопируйте ссылку из адресной строки'}
 }
 async function remove(){if(!post.value||!owner.value)return;deleting.value=true;actionError.value='';try{await deletePost(post.value.id);await router.replace({name:'profile'})}catch(e){actionError.value=errorText(e)}finally{deleting.value=false;confirmDelete.value=false}}
@@ -98,7 +100,7 @@ async function remove(){if(!post.value||!owner.value)return;deleting.value=true;
       <h1>{{post.title}}</h1><p v-if="post.description" class="detail-description">{{post.description}}</p>
       <div v-if="post.tags?.length" class="tags"><RouterLink v-for="tag in post.tags" :key="tag" :to="{name:'search',query:{q:tag}}">#{{tag}}</RouterLink></div>
      </div>
-     <div class="post-actions detail-actions"><button class="text-btn like" :class="{liked:post.liked_by_me}" :aria-pressed="!!post.liked_by_me" :aria-label="post.liked_by_me?'Убрать лайк':'Поставить лайк'" :disabled="likeBusy" @click="like"><Icon name="heart"/>{{normalizeCount(post.likes_count)}}</button><span class="text-btn"><Icon name="comment"/>{{comments.length}}</span><span class="text-btn"><Icon name="eye"/>{{normalizeCount(post.views)}}</span><button v-if="post.status==='published'" class="icon-btn detail-bookmark" :class="{saved:bookmarked}" :aria-label="bookmarked?'Удалить из сохранённых':'Сохранить публикацию'" :aria-pressed="bookmarked" :disabled="bookmarkBusy" @click="bookmark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg></button><button v-if="post.status==='published'" class="icon-btn" aria-label="Поделиться" @click="share"><Icon name="link"/></button></div>
+     <div class="post-actions detail-actions"><button class="text-btn like" :class="{liked:post.liked_by_me}" :aria-pressed="!!post.liked_by_me" :aria-label="post.liked_by_me?'Убрать лайк':'Поставить лайк'" :disabled="likeBusy" @click="like"><Icon name="heart"/>{{normalizeCount(post.likes_count)}}</button><PostReactions :post="post" @updated="post=$event"/><span class="text-btn"><Icon name="comment"/>{{comments.length}}</span><span class="text-btn"><Icon name="eye"/>{{normalizeCount(post.views)}}</span><button v-if="post.status==='published'" class="icon-btn detail-bookmark" :class="{saved:bookmarked}" :aria-label="bookmarked?'Удалить из сохранённых':'Сохранить публикацию'" :aria-pressed="bookmarked" :disabled="bookmarkBusy" @click="bookmark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg></button><button v-if="post.status==='published'" class="icon-btn" aria-label="Поделиться" @click="share"><Icon name="link"/></button></div>
      <p class="muted small" v-if="shareStatus" role="status">{{shareStatus}}</p>
      <div v-if="owner" class="form-actions owner-actions"><RouterLink class="button secondary" :to="{name:'edit',params:{id:post.id}}"><Icon name="edit" :size="18"/>Изменить</RouterLink><button class="button danger secondary" @click="confirmDelete=true"><Icon name="trash" :size="17"/>Удалить</button></div>
      <div v-if="confirmDelete" class="delete-confirm" role="alert"><p>Удалить эту публикацию? Действие необратимо.</p><div class="form-actions"><button class="button secondary" :disabled="deleting" @click="confirmDelete=false">Отмена</button><button class="button danger-solid" :disabled="deleting" @click="remove">Удалить</button></div></div>

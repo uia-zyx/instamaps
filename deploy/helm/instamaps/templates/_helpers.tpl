@@ -117,3 +117,31 @@ seccompProfile:
 - name: MEDIA_STORES_JSON
   value: {{ toJson .Values.media.stores | quote }}
 {{- end -}}
+
+
+{{/* Soft topology spread avoids unnecessary co-location without deadlocking
+     one-node development or clusters short of capacity. Match only this release. */}}
+{{- define "instamaps.topologySpread" -}}
+{{- if .root.Values.scheduling.spreadAcrossNodes }}
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        {{- include "instamaps.selector" . | nindent 8 }}
+{{- end }}
+{{- end -}}
+
+{{/* Planning estimate, not a hard runtime quota. Backend listener uses its
+     SQLx pool. Reserve one worker schema/control connection, publisher work +
+     one metrics scrape, dispatcher one work + one reserve per peak replica.
+     Include RollingUpdate maxSurge=1 per role; do not count frontend (no DB). */}}
+{{- define "instamaps.databaseConnectionPlan" -}}
+{{- $api := int .Values.backend.replicas -}}
+{{- $worker := int .Values.worker.replicas -}}
+{{- if .Values.backend.autoscaling.enabled -}}{{- $api = int .Values.backend.autoscaling.maxReplicas -}}{{- end -}}
+{{- if .Values.worker.autoscaling.enabled -}}{{- $worker = int .Values.worker.autoscaling.maxReplicas -}}{{- end -}}
+{{- if eq .Values.media.accessMode "ReadWriteMany" -}}{{- $api = add1 $api | int -}}{{- $worker = add1 $worker | int -}}{{- end -}}
+{{- add (mul $api (int .Values.backend.dbPoolMax)) (mul $worker (add1 (int .Values.worker.concurrency))) (mul 2 (add1 (int .Values.publisher.replicas))) (mul 2 (add1 (int .Values.dispatcher.replicas))) -}}
+{{- end -}}

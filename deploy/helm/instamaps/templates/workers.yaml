@@ -11,9 +11,15 @@ metadata:
     {{- include "instamaps.commonLabels" $root | nindent 4 }}
     app.kubernetes.io/component: {{ $component }}
 spec:
+  {{- if not (and (eq $component "worker") $root.Values.worker.autoscaling.enabled) }}
   replicas: {{ $v.replicas }}
+  {{- end }}
   {{- if and (eq $component "worker") (eq $root.Values.media.accessMode "ReadWriteOnce") }}
   strategy: {type: Recreate}
+  {{- else }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   {{- end }}
   selector:
     matchLabels:
@@ -25,6 +31,7 @@ spec:
       annotations:
         {{- include "instamaps.scrapeAnnotations" (dict "root" $root "port" $port) | nindent 8 }}
     spec:
+      {{- include "instamaps.topologySpread" (dict "root" $root "component" $component) | nindent 6 }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 90
       securityContext:
@@ -136,4 +143,5 @@ spec:
     {{- include "instamaps.selector" (dict "root" $root "component" $component) | nindent 4 }}
   ports: [{name: metrics, port: {{ $port }}, targetPort: metrics, protocol: TCP}]
 {{- end }}
+
 

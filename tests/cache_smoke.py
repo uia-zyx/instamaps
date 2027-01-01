@@ -56,6 +56,7 @@ def verify():
     first = row(path, pid)
     assert first['status'] == 'published' and first['liked_by_me'] is False
     assert 'email' not in first['author']
+    assert first['reactions']==[] and first['my_reaction'] is None
     assert [item['kind'] for item in first['images']]==['image','video']
     assert first['images'][0]['video_url'] is None and first['images'][1]['video_url']==video['full_url']
     assert first['images'][1]['duration_ms']==video['duration_ms']
@@ -63,8 +64,8 @@ def verify():
     after = counts()
     assert after['miss'] > before['miss'] and after['hit'] > before['hit'], (before,after)
     revision = generation()
-    keys = redis('--scan','--pattern',f'instamaps:public-feed:v2:{revision}:*').splitlines()
-    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v2:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
+    keys = redis('--scan','--pattern',f'instamaps:public-feed:v3:{revision}:*').splitlines()
+    assert len(keys) >= 1 and all(re.fullmatch(r'instamaps:public-feed:v3:[0-9a-f-]{36}:[0-9a-f]{64}',k) for k in keys)
     for key in keys:
         assert marker not in key and 0 < int(redis('TTL',key)) <= 60
     # Verify a rolled-back SQL mutation does not change the transactionally committed revision.
@@ -115,6 +116,40 @@ def verify():
     assert generation()!=unliked_generation and row(path,pid)['likes_count']==1
     print('PASS: six duplicate like/unlike writes kept revision and six public cache hits; actual writes invalidated, rollback preserved',flush=True)
 
+    # New reaction read-model fields are required by the v3 Redis contract:
+    # actual aggregate changes rotate the generation, public hits retain only
+    # aggregate counts, authenticated viewer state must never enter Redis.
+    reaction_endpoint=f'/api/v1/posts/{pid}/reaction'
+    before_reaction=generation()
+    request(reaction_endpoint,'PUT',{'emoji':'👍'},token=viewer)
+    reacted_generation=generation()
+    assert reacted_generation!=before_reaction
+    reaction_metrics=counts()
+    aggregate=row(path,pid)
+    assert aggregate['reactions']==[{'emoji':'👍','count':1}] and aggregate['my_reaction'] is None
+    assert row(alias,pid)==aggregate
+    reaction_after=counts()
+    assert reaction_after['miss']>reaction_metrics['miss'] and reaction_after['hit']>reaction_metrics['hit'], (reaction_metrics,reaction_after)
+    personal_before=counts()['bypass']
+    personal_reaction=row(path,pid,token=viewer)
+    assert personal_reaction['my_reaction']=='👍' and personal_reaction['reactions']==aggregate['reactions']
+    assert counts()['bypass']>personal_before
+    assert row(path,pid)['my_reaction'] is None
+    request(reaction_endpoint,'PUT',{'emoji':'🔥'},token=viewer)
+    switched_generation=generation()
+    assert switched_generation!=reacted_generation
+    changed=row(path,pid)
+    assert changed['reactions']==[{'emoji':'🔥','count':1}] and changed['my_reaction'] is None
+    request(reaction_endpoint,'DELETE',token=viewer)
+    assert generation()!=switched_generation
+    assert row(path,pid)['reactions']==[] and row(path,pid)['my_reaction'] is None
+    # Leave a real aggregate in the cache before the existing draft/outage/stale
+    # replay checks below, so they also cover the expanded reaction read model.
+    request(reaction_endpoint,'PUT',{'emoji':'❤️'},token=viewer)
+    assert row(path,pid)['reactions']==[{'emoji':'❤️','count':1}]
+    assert row(path,pid)['my_reaction'] is None
+    print('PASS: public reaction aggregate Redis hit, private viewer bypass, switch/remove invalidation',flush=True)
+
     request(f'/api/v1/posts/{pid}/comments','POST',{'text':'Cache comment'},token=viewer,expected=(200,201))
     assert any(c['text']=='Cache comment' for c in row(path,pid)['comments'])
     newname = me['username']+'_new'
@@ -125,7 +160,7 @@ def verify():
     # Save the old response so a Redis restart that restores stale cache data can be tested explicitly.
     stale_revision = generation()
     row(path,pid)
-    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v2:{stale_revision}:*').splitlines()
+    stale_keys = redis('--scan','--pattern',f'instamaps:public-feed:v3:{stale_revision}:*').splitlines()
     stale = [(k, redis('GET',k)) for k in stale_keys]
     assert stale and any(pid in [int(p['id']) for p in json.loads(v)['posts']] for _,v in stale)
     compose('stop','-t','5','cache')

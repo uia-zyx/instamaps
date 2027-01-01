@@ -25,9 +25,20 @@ external:
   kafkaSaslMechanism: SCRAM-SHA-512
   kafkaCASecretName: "" # optional Secret with `ca.crt` for custom TLS CAs
 
+# Optional release-wide PostgreSQL connection planning ceiling.
+# 0 means unconfigured. Allow DB reserve for other apps, monitoring and terminating pods.
+database:
+  connectionBudget: 0
+
+# Spread same-component replicas across nodes without blocking small clusters.
+scheduling:
+  spreadAcrossNodes: true
+
 backend:
   replicas: 1
-  dbPoolMax: 12
+  dbPoolMax: 12 # backend range 2..64
+  wsConnectionLimit: 128 # per API pod; valid 8..512
+  nativeClients: false # explicitly allow the two native-app WebView origins
   logLevel: info
   publicOrigin: "" # exact https://host for external proxy; automatically set from ingress.host when enabled
   cacheEnabled: true
@@ -53,17 +64,20 @@ frontend:
 worker:
   replicas: 1
   concurrency: 2
+  autoscaling: {enabled: false, minReplicas: 2, maxReplicas: 5, targetCPUUtilizationPercentage: 70}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {cpu: "2", memory: 768Mi}
   disruptionBudget: {enabled: false, maxUnavailable: 1}
 publisher:
   replicas: 1
+  disruptionBudget: {enabled: false, maxUnavailable: 1}
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: 500m, memory: 384Mi}
 dispatcher:
   replicas: 1
+  disruptionBudget: {enabled: false, maxUnavailable: 1}
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: 500m, memory: 384Mi}
@@ -138,4 +152,5 @@ development:
   redisBroker: {image: "redis:7.4.4-alpine", size: 2Gi}
   redisCache: {image: "redis:7.4.4-alpine", maxMemory: 128mb}
   kafka: {image: "apache/kafka:3.9.1", size: 3Gi}
+
 

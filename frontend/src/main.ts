@@ -1,10 +1,11 @@
 import {createApp} from 'vue'
-import {createRouter,createWebHistory} from 'vue-router'
+import {createRouter,createWebHistory,createWebHashHistory} from 'vue-router'
 import App from './App.vue'
 import FeedView from './views/FeedView.vue'
-import {auth,restoreSession} from './api'
+import {auth,restoreSession,nativeApp} from './api'
 import './styles.css'
 import './photo-theme.css'
+import './native-shell.css'
 import {installPhotoGlass} from './photo-theme'
 // Lazy views/fetched cards do not have their final height on the first render.
 function restoreScroll(position:{top?:number;left?:number},path:string){
@@ -19,7 +20,7 @@ function restoreScroll(position:{top?:number;left?:number},path:string){
   })
 }
 const router=createRouter({
-  history:createWebHistory(),
+  history:nativeApp?createWebHashHistory():createWebHistory(),
   scrollBehavior:(to,from,saved)=>saved ? restoreScroll(saved,to.fullPath) : (to.hash==='#comments'?{el:'#comments',top:80}:to.path===from.path?false:{top:0}),
   routes:[
     {path:'/',redirect:'/feed'},
@@ -40,5 +41,6 @@ const router=createRouter({
 const sessionReady=restoreSession()
 router.beforeEach(async to=>{await sessionReady;if(to.meta.private&&!auth.user)return {name:'auth',query:{next:to.fullPath}};if(to.name==='auth'&&auth.user)return {name:'profile'}})
 router.afterEach(to=>{document.title=String(to.meta.title||'InstaMaps')+' · InstaMaps'})
+if(nativeApp)document.documentElement.dataset.nativeApp="true"
 installPhotoGlass()
 createApp(App).use(router).mount('#app')

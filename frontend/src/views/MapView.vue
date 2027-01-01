@@ -1,18 +1,33 @@
 <script setup lang="ts">
 import {computed,onMounted,ref,nextTick,watch} from 'vue'
-import {useRoute} from 'vue-router'
+import {useRoute,useRouter} from 'vue-router'
+import {auth,errorText,getPost,setLike,normalizeCount,type Post} from '../api'
+import PostReactions from '../components/PostReactions.vue'
 import {usePosts} from '../usePosts'
 import {initialMapViewState,type MapViewMode,type MapViewState} from '../map/viewMode'
 import MapCanvas from '../components/MapCanvas.vue'
 import StatePanel from '../components/StatePanel.vue'
 import Icon from '../components/Icon.vue'
 import Photo from '../components/Photo.vue'
-const route=useRoute()
-const {posts,loading,error,total,load,retry,hasMore,more}=usePosts(100)
+const route=useRoute(),router=useRouter()
+const {posts,loading,error,total,load,retry,hasMore,more,update}=usePosts(100)
 const bounds=ref(''),bboxUsed=ref(''),selected=ref<number|null>(null),canvas=ref<InstanceType<typeof MapCanvas>>()
 const located=computed(()=>posts.value.filter(p=>p.location?.coordinates?.length===2))
 const active=computed(()=>located.value.find(p=>p.id===selected.value))
 const q=ref('')
+const likeBusy=ref(new Set<number>()),engageError=ref('')
+async function like(post:Post){
+ if(!auth.user){void router.push({name:'auth',query:{next:route.fullPath}});return}
+ if(likeBusy.value.has(post.id))return
+ likeBusy.value=new Set([...likeBusy.value,post.id]);engageError.value=''
+ try{const result=await setLike(post.id,!post.liked_by_me) as {likes_count?:number;liked_by_me?:boolean}|undefined
+  const current=posts.value.find(p=>p.id===post.id)
+  if(current&&result&&typeof result.likes_count==='number')update({...current,likes_count:result.likes_count,liked_by_me:result.liked_by_me??!post.liked_by_me})
+  else if(current)update(await getPost(post.id))
+ }catch(e){engageError.value=errorText(e)}finally{const next=new Set(likeBusy.value);next.delete(post.id);likeBusy.value=next}
+}
+function updateReaction(post:Post){const current=posts.value.find(p=>p.id===post.id);if(current)update({...current,reactions:post.reactions,my_reaction:post.my_reaction})}
+
 const view=ref<MapViewState>(initialMapViewState)
 const terrainLabel=computed(()=>({off:'',loading:'Загружаем DEM…',ready:'Рельеф загружен',partial:'Часть DEM недоступна',unavailable:'Рельеф недоступен'})[view.value.terrainStatus])
 function switchMode(mode:MapViewMode){canvas.value?.setViewMode(mode)}
@@ -47,14 +62,14 @@ async function reset(){bboxUsed.value='';selected.value=null;q.value='';await lo
     <form class="map-toolbar" @submit.prevent="searchArea"><Icon name="search" :size="20"/><input v-model="q" aria-label="Фильтр фотографий на карте" placeholder="Фильтр по названию"><button class="button primary" :disabled="loading||!bounds">Искать здесь</button></form>
     <div v-if="active" class="map-selected">
      <Photo :src="active.images?.[0]?.thumb_url" :alt="active.title"/>
-     <div><strong>{{active.title}}</strong><small>{{active.place_name||active.location?.coordinates.map(n=>n.toFixed(3)).join(', ')}}</small><RouterLink :to="{name:'post',params:{id:active.id}}" class="inline-link">Открыть <Icon name="arrow" :size="15"/></RouterLink></div>
+     <div class="map-selected-body"><strong>{{active.title}}</strong><small>{{active.place_name||active.location?.coordinates.map(n=>n.toFixed(3)).join(', ')}}</small><div class="map-engage"><button type="button" class="text-btn map-like" :class="{liked:active.liked_by_me}" :aria-label="active.liked_by_me?'Убрать лайк':'Поставить лайк'" :aria-pressed="!!active.liked_by_me" :disabled="likeBusy.has(active.id)" @click="like(active)"><Icon name="heart" :size="18"/>{{normalizeCount(active.likes_count)}}</button><PostReactions :post="active" compact @updated="updateReaction"/><RouterLink :to="{name:'post',params:{id:active.id}}" class="inline-link" aria-label="Открыть публикацию"><Icon name="arrow" :size="18"/></RouterLink></div></div>
      <button class="icon-btn" aria-label="Закрыть" @click="selected=null"><Icon name="close"/></button>
     </div>
    </div>
    <aside class="map-results"><div class="section-header"><div><p class="overline">Геопривязка</p><h2>Фотографии</h2></div><span class="muted small">{{located.length}}<span v-if="total>posts.length">+</span></span></div>
-    <StatePanel :loading="loading&&!located.length" :empty="!loading&&!error&&!located.length" :error="error" title="Нет отметок" description="Попробуйте другую область или добавьте фото с местоположением." @retry="retry"/>
+    <StatePanel kind="map" compact :loading="loading&&!located.length" :empty="!loading&&!error&&!located.length" :error="error&&!located.length?error:undefined" title="Нет отметок" :description="bboxUsed?'В выбранной области ничего не найдено. Измените область или фильтр.':'На карте пока нет опубликованных фото и видео с местоположением.'" @retry="retry"><button v-if="bboxUsed" class="button secondary" type="button" @click="reset">Все места</button><RouterLink v-else class="button primary" :to="{name:'publish'}">Добавить публикацию</RouterLink></StatePanel><p v-if="engageError" class="inline-error" role="alert">{{engageError}}</p><p v-if="error&&located.length" class="inline-error" role="alert">{{error}} <button class="text-btn" @click="more">Повторить</button></p>
     <div v-for="post in located" :key="post.id" class="map-list-item" :class="{selected:post.id===selected}">
-     <button class="map-result-button" :aria-pressed="post.id===selected" @click="selected=post.id"><Photo :src="post.images?.[0]?.thumb_url || post.images?.[0]?.preview_url" :alt="post.title"/><span><strong>{{post.title}}</strong><small><Icon name="location" :size="14"/>{{post.place_name||'Место на карте'}}</small></span></button><RouterLink :to="{name:'post',params:{id:post.id}}" class="icon-btn" :aria-label="'Открыть '+post.title"><Icon name="chevron" :size="19"/></RouterLink>
+     <button class="map-result-button" :aria-pressed="post.id===selected" @click="selected=post.id"><Photo :src="post.images?.[0]?.thumb_url || post.images?.[0]?.preview_url" :alt="post.title"/><span><strong>{{post.title}}</strong><small><Icon name="location" :size="14"/>{{post.place_name||'Место на карте'}}</small></span></button><div class="map-list-engage"><button type="button" class="text-btn map-like" :class="{liked:post.liked_by_me}" :aria-label="(post.liked_by_me?'Убрать лайк: ':'Поставить лайк: ')+post.title" :aria-pressed="!!post.liked_by_me" :disabled="likeBusy.has(post.id)" @click="like(post)"><Icon name="heart" :size="16"/>{{normalizeCount(post.likes_count)}}</button><PostReactions :post="post" compact @updated="updateReaction"/><RouterLink :to="{name:'post',params:{id:post.id}}" class="icon-btn" :aria-label="'Открыть '+post.title"><Icon name="chevron" :size="18"/></RouterLink></div>
     </div><button v-if="hasMore" class="button secondary wide" :disabled="loading" @click="more">Показать ещё</button>
    </aside>
   </div>
@@ -81,4 +96,17 @@ async function reset(){bboxUsed.value='';selected.value=null;q.value='';await lo
  .map-camera-panel label{min-width:85px;font-size:10px}
  .map-camera-panel .map-overview{margin-left:0}
 }
+
+.map-selected{z-index:6;align-items:flex-start}
+.map-selected-body{min-width:0;flex:1}
+.map-selected-body>strong{white-space:nowrap;max-width:215px}
+.map-engage,.map-list-engage{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.map-engage .inline-link{min-height:36px;padding:4px 5px}
+.map-list-item{align-items:flex-start;flex-wrap:wrap;gap:4px}
+.map-result-button{flex:1 1 100%;max-width:100%}
+.map-list-engage{margin-left:64px;flex:1;justify-content:flex-end;min-width:0}
+.map-list-engage .icon-btn{width:34px;height:34px;min-height:34px}
+.map-like{display:inline-flex!important;white-space:nowrap;gap:4px;min-height:36px;font-size:12px;padding:3px 4px;flex:none}
+.map-like.liked{color:#f7839d}.map-like.liked :deep(svg){fill:currentColor}
+@media(max-width:680px){.map-selected{bottom:42px;left:8px;max-width:calc(100% - 16px);padding:8px;gap:6px;align-items:center}.map-selected>img,.map-selected>:deep(.photo-placeholder){width:60px;height:60px;flex:none}.map-selected-body>strong{max-width:160px}.map-list-engage{margin-left:64px}.map-like{min-height:40px}}
 </style>

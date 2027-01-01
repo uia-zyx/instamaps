@@ -268,7 +268,7 @@ async fn replace_images(tx:&mut Transaction<'_,Postgres>,id:i64,owner:i64,images
     check_images(images)?;
     // Every referenced image must belong to this caller; no partial replacement.
     for image in images {
-        let owned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.media WHERE id=$1 AND owner_id=$2)")
+        let owned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.media WHERE id=$1 AND owner_id=$2 AND chat_conversation_id IS NULL)")
             .bind(image).bind(owner).fetch_one(&mut **tx).await?;
         if !owned {return Err(ApiError::forbidden());}
     }

@@ -39,7 +39,7 @@ impl QueryKey {
     fn stripe(&self)->usize {usize::from(self.0[0])%STRIPES}
     pub(crate) fn redis_key(&self,revision:Uuid)->String {
         // Bump this format version if public response structure changes.
-        let mut key=format!("instamaps:public-feed:v2:{revision}:");
+        let mut key=format!("instamaps:public-feed:v3:{revision}:");
         for b in self.0{let _=write!(key,"{b:02x}");}
         key
     }
@@ -205,6 +205,24 @@ fn public_media(value:&Value)->bool{
         _=>false,
     }
 }
+// Public aggregate reaction counters only: one exact allowlisted emoji per
+// entry, no user IDs, no viewer selection and no unknown fields. Bound counts
+// to the exact integer range of the browser JSON number representation.
+fn public_reactions(value:&Value)->bool{
+    const EMOJIS:[&str;6]=["👍","❤️","😂","😮","😢","🔥"];
+    const MAX_COUNT:u64=9_007_199_254_740_991;
+    if !value.get("my_reaction").is_some_and(Value::is_null){return false}
+    let Some(rows)=value.get("reactions").and_then(Value::as_array).filter(|r|r.len()<=EMOJIS.len()) else{return false};
+    let mut seen=0u8;
+    for row in rows{
+        if !known_keys(row,&["emoji","count"]){return false}
+        let Some(index)=row.get("emoji").and_then(Value::as_str).and_then(|emoji|EMOJIS.iter().position(|v|*v==emoji)) else{return false};
+        let bit=1u8<<index;
+        if seen&bit!=0||!row.get("count").and_then(Value::as_u64).is_some_and(|n|(1..=MAX_COUNT).contains(&n)){return false}
+        seen|=bit;
+    }
+    true
+}
 fn public_payload(value:&Value)->bool{
     // Status and liked_by_me are emitted by the read model, not supplied by the client.
     // Fail closed on new fields: review cache scope when the public read model changes.
@@ -213,10 +231,11 @@ fn public_payload(value:&Value)->bool{
         && value.get("total_count").and_then(Value::as_u64).is_some()
         && value.get("total_pages").and_then(Value::as_u64).is_some()
         && list.iter().all(|post|{
-            known_keys(post,&["id","title","description","status","author_id","author","location","place_name","category","tags","views","is_edited","created_at","updated_at","likes_count","liked_by_me","images","comments","bookmarked_by_me","comments_count"])
+            known_keys(post,&["id","title","description","status","author_id","author","location","place_name","category","tags","views","is_edited","created_at","updated_at","likes_count","liked_by_me","images","comments","bookmarked_by_me","comments_count","reactions","my_reaction"])
                 &&post.get("status").and_then(Value::as_str)==Some("published")
                 &&post.get("liked_by_me").and_then(Value::as_bool)==Some(false)
                 &&post.get("bookmarked_by_me").is_none_or(|v|v.as_bool()==Some(false))
+                &&public_reactions(post)
                 &&post.get("author").is_some_and(|v|known_keys(v,&["id","username","avatar_url"]))
                 &&post.get("location").is_none_or(|v|v.is_null()||known_keys(v,&["type","coordinates"]))
                 &&post.get("images").and_then(Value::as_array).is_some_and(|assets|assets.len()<=10&&assets.iter().all(public_media))
@@ -236,7 +255,7 @@ mod tests {
         assert_eq!(a,b);assert_ne!(a.redis_key(r1),a.redis_key(r2));
         assert_ne!(a,QueryKey::new(&json!({"search":"other","offset":0,"limit":20})));
         assert!(!a.redis_key(r1).contains("private literal"));
-        assert!(a.redis_key(r1).starts_with("instamaps:public-feed:v2:"));
+        assert!(a.redis_key(r1).starts_with("instamaps:public-feed:v3:"));
     }
     #[test]
     fn bounded_json_caps_serialization_buffer(){
@@ -245,7 +264,7 @@ mod tests {
     }
     #[test]
     fn payload_rejects_drafts_personalization_and_author_private_fields(){
-        let base=json!({"posts":[{"status":"published","liked_by_me":false,"author":{"id":2,"username":"public","avatar_url":null},"images":[],"comments":[]}],"total_count":1,"total_pages":1});
+        let base=json!({"posts":[{"status":"published","liked_by_me":false,"author":{"id":2,"username":"public","avatar_url":null},"images":[],"comments":[],"reactions":[],"my_reaction":null}],"total_count":1,"total_pages":1});
         assert!(public_payload(&base));
         let mut draft=base.clone();draft["posts"][0]["status"]=json!("draft");assert!(!public_payload(&draft));
         let mut personal=base.clone();personal["posts"][0]["liked_by_me"]=json!(true);assert!(!public_payload(&personal));
@@ -265,7 +284,7 @@ mod tests {
             "thumb_url":format!("/media/{video_id}-thumb.jpg"),"preview_url":format!("/media/{video_id}-preview.jpg"),
             "full_url":format!("/media/{video_id}.mp4"),"duration_ms":1000,"video_url":format!("/media/{video_id}.mp4")});
         let value=json!({"posts":[{"status":"published","liked_by_me":false,"bookmarked_by_me":false,
-          "author":{"id":2,"username":"public","avatar_url":null},"images":[photo,video],"comments":[]}],
+          "author":{"id":2,"username":"public","avatar_url":null},"images":[photo,video],"comments":[],"reactions":[{"emoji":"👍","count":1}],"my_reaction":null}],
           "total_count":1,"total_pages":1});
         assert!(public_payload(&value));
         for (field,invalid) in [
@@ -282,6 +301,34 @@ mod tests {
         assert!(!public_payload(&legacy));
         let mut private=value.clone();private["posts"][0]["status"]=json!("draft");assert!(!public_payload(&private));
         let mut personal=value.clone();personal["posts"][0]["liked_by_me"]=json!(true);assert!(!public_payload(&personal));
+    }
+
+    #[test]
+    fn public_reactions_accept_aggregates_and_fail_closed_on_private_or_invalid_values(){
+        let base=json!({"posts":[{"status":"published","liked_by_me":false,"bookmarked_by_me":false,
+          "author":{"id":2,"username":"public","avatar_url":null},"images":[],"comments":[],
+          "reactions":[{"emoji":"👍","count":3},{"emoji":"❤️","count":1},{"emoji":"🔥","count":2}],"my_reaction":null}],
+          "total_count":1,"total_pages":1});
+        assert!(public_payload(&base));
+        let mut empty=base.clone();empty["posts"][0]["reactions"]=json!([]);assert!(public_payload(&empty));
+        let mut all=base.clone();all["posts"][0]["reactions"]=json!([
+          {"emoji":"👍","count":1},{"emoji":"❤️","count":1},{"emoji":"😂","count":1},
+          {"emoji":"😮","count":1},{"emoji":"😢","count":1},{"emoji":"🔥","count":1}]);assert!(public_payload(&all));
+        for invalid in [
+            json!([{"emoji":"👍","count":0}]),json!([{"emoji":"👍","count":-1}]),
+            json!([{"emoji":"👍","count":1.5}]),json!([{"emoji":"👍","count":9_007_199_254_740_992u64}]),
+            json!([{"emoji":"👍"}]),json!([{"count":1}]),json!([{"emoji":"☠","count":1}]),
+            json!([{"emoji":"❤","count":1}]),json!([{"emoji":"👍","count":1},{"emoji":"👍","count":2}]),
+            json!([{"emoji":"🔥","count":1,"user_id":42}]),json!([{"emoji":"🔥","count":1,"users":[42]}]),
+            json!([{"emoji":"🔥","count":1,"email":"private@example.test"}]),json!(null),json!({"emoji":"👍","count":1}),
+        ]{
+            let mut corrupted=base.clone();corrupted["posts"][0]["reactions"]=invalid;assert!(!public_payload(&corrupted));
+        }
+        let mut personal=base.clone();personal["posts"][0]["my_reaction"]=json!("👍");assert!(!public_payload(&personal));
+        let mut personal_null_string=base.clone();personal_null_string["posts"][0]["my_reaction"]=json!("null");assert!(!public_payload(&personal_null_string));
+        for field in ["my_reaction","reactions"] {
+            let mut old=base.clone();old["posts"][0].as_object_mut().unwrap().remove(field);assert!(!public_payload(&old));
+        }
     }
 
 }

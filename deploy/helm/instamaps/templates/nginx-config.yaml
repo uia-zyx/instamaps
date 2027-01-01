@@ -89,6 +89,12 @@ data:
                 proxy_read_timeout 240s;
                 proxy_send_timeout 240s;
             }
+            location ~ ^/api/v1/conversations/[0-9]+/video-notes$ {
+                proxy_pass http://backend;
+                proxy_request_buffering off;
+                proxy_read_timeout 240s;
+                proxy_send_timeout 240s;
+            }
             location /api/ { proxy_pass http://backend; }
             location /media/ { proxy_pass http://backend; proxy_buffering off; proxy_read_timeout 240s; }
             location ~ ^/health/(live|ready)$ {
@@ -101,4 +107,5 @@ data:
             location / { try_files $uri $uri/ /index.html; }
         }
     }
+
 

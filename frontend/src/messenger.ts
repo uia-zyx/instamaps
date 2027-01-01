@@ -1,18 +1,18 @@
 import { computed, reactive, readonly, watch } from 'vue'
-import { apiWebSocketURL, auth, errorText, request, type User } from './api'
+import { apiWebSocketURL, auth, errorText, request, type User, type Media } from './api'
 
 export type ReactionEmoji="👍"|"❤️"|"😂"|"😮"|"😢"|"🔥"
 export const reactionChoices:ReadonlyArray<{emoji:ReactionEmoji;label:string}>=[{emoji:"👍",label:"Нравится"},{emoji:"❤️",label:"Любовь"},{emoji:"😂",label:"Смешно"},{emoji:"😮",label:"Удивление"},{emoji:"😢",label:"Грусть"},{emoji:"🔥",label:"Огонь"}]
 export type Message = {
  id:number;conversation_id:number;sender_id:number;body:string;client_id:string;created_at:string;
- edited_at?:string|null;deleted_at?:string|null;reply_to_id?:number|null;reactions?:ReadonlyArray<{emoji:ReactionEmoji;user_id:number}>
+ edited_at?:string|null;deleted_at?:string|null;reply_to_id?:number|null;reactions?:ReadonlyArray<{emoji:ReactionEmoji;user_id:number}>;video_note?:Media|null
 }
 export type Conversation = {
  id:number;peer:User;last_message?:Message|null;unread_count:number;updated_at:string;peer_read_message_id?:number|null
 }
 export type MessagePage={messages:Message[];has_more:boolean}
 export type MessageSignal={type:'message.created'|'message.updated'|'message.deleted'|'conversation.read'|'resync'|'poll'|'local.message';conversation_id?:number;message_id?:number;message?:Message}
-export type PendingMessage={client_id:string;body:string;reply_to_id?:number;created_at:string;status:'sending'|'failed';error?:string}
+export type PendingMessage={client_id:string;body:string;reply_to_id?:number;video_note_id?:string;created_at:string;status:'sending'|'failed';error?:string}
 type Connection='connecting'|'live'|'polling'|'offline'|'closed'
 const store=reactive({
  conversations:[] as Conversation[],
@@ -178,7 +178,7 @@ async function deliver(id:number,client_id:string){
  const epoch=generation
  pending.status='sending';pending.error=undefined
  try{
-  const result=await request<Message>(conversationPath(id)+'/messages',json('POST',{body:pending.body,client_id:pending.client_id,reply_to_id:pending.reply_to_id}))
+  const result=await request<Message>(conversationPath(id)+'/messages',json('POST',{body:pending.body,client_id:pending.client_id,reply_to_id:pending.reply_to_id,video_note_id:pending.video_note_id}))
   if(epoch!==generation)return
   emit({type:'local.message',conversation_id:id,message_id:result.id,message:result})
   removePending(id,client_id);scheduleListRefresh()
@@ -188,9 +188,9 @@ async function deliver(id:number,client_id:string){
   if(current){current.status='failed';current.error=errorText(e)}
  }
 }
-export function sendMessage(id:number,body:string,reply_to_id?:number){
+export function sendMessage(id:number,body:string,reply_to_id?:number,video_note_id?:string){
  const idempotency=uuid()
- const pending:PendingMessage={client_id:idempotency,body,reply_to_id,created_at:new Date().toISOString(),status:'sending'}
+ const pending:PendingMessage={client_id:idempotency,body,reply_to_id,video_note_id,created_at:new Date().toISOString(),status:'sending'}
  ;(store.pending[id]??=[]).push(pending)
  void deliver(id,idempotency)
  return idempotency

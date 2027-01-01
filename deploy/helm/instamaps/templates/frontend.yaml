@@ -22,8 +22,9 @@ spec:
       annotations:
         checksum/nginx: {{ include (print $.Template.BasePath "/nginx-config.yaml") . | sha256sum }}
     spec:
+      {{- include "instamaps.topologySpread" (dict "root" . "component" "frontend") | nindent 6 }}
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 100
+      terminationGracePeriodSeconds: 250
       securityContext:
         runAsUser: 101
         runAsGroup: 101
@@ -46,6 +47,10 @@ spec:
           volumeMounts:
             - {name: nginx, mountPath: /etc/instamaps-nginx, readOnly: true}
             - {name: tmp, mountPath: /tmp}
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, "5"]
           startupProbe:
             httpGet: {path: /__frontend_health, port: http}
             periodSeconds: 5
@@ -84,3 +89,4 @@ spec:
       {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
       nodePort: {{ .Values.service.nodePort }}
       {{- end }}
+

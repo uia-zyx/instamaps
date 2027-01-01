@@ -201,7 +201,7 @@ pub(crate) struct MessageContext { message_id:i64,limit:Option<i64> }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SendMessage { body:String,client_id:Uuid,reply_to_id:Option<i64> }
+pub(crate) struct SendMessage { #[serde(default)] body:String,client_id:Uuid,reply_to_id:Option<i64>,video_note_id:Option<Uuid> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EditMessage { body:String }
@@ -448,7 +448,7 @@ async fn message(tx:&mut Transaction<'_,Postgres>,cid:i64,mid:i64)->Result<Value
 }
 pub(crate) async fn send_message(State(s):State<AppState>,headers:HeaderMap,Path(cid):Path<i64>,Json(b):Json<SendMessage>)->Result<(StatusCode,Json<Value>)>{
     let user=auth::require_user(&s,&headers).await?;
-    let body=body_text(&b.body)?;
+    let body=if b.video_note_id.is_some()&&b.body.trim().is_empty(){String::new()}else{body_text(&b.body)?};
     if b.client_id.is_nil(){return Err(ApiError::bad("client_id must be a non-nil UUID"));}
     if let Some(reply)=b.reply_to_id{id_required(reply)?;}
     let mut tx=s.db.begin().await?;
@@ -467,10 +467,18 @@ pub(crate) async fn send_message(State(s):State<AppState>,headers:HeaderMap,Path
             .bind(cid).bind(reply).fetch_one(&mut *tx).await?;
         if !found{return Err(ApiError::bad("Reply must reference a message in this conversation"));}
     }
+    if let Some(note)=b.video_note_id{
+        let owned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.media m WHERE m.id=$1 AND m.owner_id=$2 AND m.chat_conversation_id=$3 AND m.kind='video')")
+            .bind(note).bind(user).bind(cid).fetch_one(&mut *tx).await?;
+        if !owned{return Err(ApiError::missing());}
+        let used=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.messages WHERE video_note_id=$1)")
+            .bind(note).fetch_one(&mut *tx).await?;
+        if used{return Err(ApiError::conflict("Video note already belongs to a message"));}
+    }
     // Serialize sends per conversation with its row lock: cursor IDs and commit order agree.
     let mid=sqlx::query_scalar::<_,i64>(
-        "INSERT INTO instamaps_v3.messages(conversation_id,sender_id,body,client_id,reply_to_id) VALUES($1,$2,$3,$4,$5) RETURNING id")
-        .bind(cid).bind(user).bind(body).bind(b.client_id).bind(b.reply_to_id).fetch_one(&mut *tx).await?;
+        "INSERT INTO instamaps_v3.messages(conversation_id,sender_id,body,client_id,reply_to_id,video_note_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
+        .bind(cid).bind(user).bind(body).bind(b.client_id).bind(b.reply_to_id).bind(b.video_note_id).fetch_one(&mut *tx).await?;
     touch(&mut tx,cid).await?;
     notify(&mut tx,&p,"message.created",cid,mid).await?;
     let result=message(&mut tx,cid,mid).await?;
@@ -566,6 +574,7 @@ pub(crate) async fn mark_read(State(s):State<AppState>,headers:HeaderMap,Path(ci
 }
 
 fn origin_allowed(headers:&HeaderMap,configured:Option<&str>)->bool {
+    if crate::native_client::origin(headers,crate::native_client::enabled()).is_some(){return true;}
     if headers.get_all(header::ORIGIN).iter().count()!=1{return false;}
     let Some(origin)=headers.get(header::ORIGIN).and_then(|v|v.to_str().ok())else{return false;};
     let Ok(uri)=origin.parse::<Uri>()else{return false;};

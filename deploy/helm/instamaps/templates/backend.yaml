@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "instamaps.fullname" . }}-backend
+  annotations:
+    instamaps.io/planned-db-connections: {{ include "instamaps.databaseConnectionPlan" . | quote }}
   labels:
     {{- include "instamaps.commonLabels" . | nindent 4 }}
     app.kubernetes.io/component: backend
@@ -26,8 +28,9 @@ spec:
       annotations:
         {{- include "instamaps.scrapeAnnotations" (dict "root" . "port" 8000) | nindent 8 }}
     spec:
+      {{- include "instamaps.topologySpread" (dict "root" . "component" "backend") | nindent 6 }}
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 240
+      terminationGracePeriodSeconds: 250
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
@@ -81,6 +84,10 @@ spec:
             {{- include "instamaps.traceEnv" (dict "root" . "service" "api") | nindent 12 }}
             - {name: LISTEN_ADDR, value: '0.0.0.0:8000'}
             - {name: MEDIA_DIR, value: /data/media}
+            {{- if .Values.backend.nativeClients }}
+            - {name: INSTAMAPS_NATIVE_CLIENTS, value: "1"}
+            {{- end }}
+            - {name: WS_CONNECTION_LIMIT, value: {{ .Values.backend.wsConnectionLimit | quote }}}
             - {name: DB_POOL_MAX, value: {{ .Values.backend.dbPoolMax | quote }}}
             - {name: RUST_LOG, value: {{ .Values.backend.logLevel | quote }}}
           volumeMounts:
@@ -88,6 +95,10 @@ spec:
             - {name: tmp, mountPath: /tmp}
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, "5"]
           startupProbe:
             httpGet: {path: /health/live, port: http}
             periodSeconds: 5
@@ -123,4 +134,5 @@ spec:
   selector:
     {{- include "instamaps.selector" (dict "root" . "component" "backend") | nindent 4 }}
   ports: [{name: http, port: 8000, targetPort: http, protocol: TCP}]
+
 

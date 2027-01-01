@@ -16,10 +16,10 @@ function date(raw:string){const value=new Date(raw);if(!Number.isFinite(value.va
 <template>
  <section class="page-section notifications-page">
   <header class="notification-heading"><div><p class="overline">Ваши события</p><h1>Уведомления<span class="accent">.</span></h1><p class="muted">Подписки, реакции и комментарии к вашим фотографиям.</p></div><div class="notification-tools"><button class="button secondary" :disabled="pending" @click="refreshNotifications"><Icon name="arrow" :size="17"/>Обновить</button><button v-if="unreadNotifications" class="button primary" :disabled="pending" @click="markNotificationsRead()"><Icon name="check" :size="17"/>Прочитать все</button></div></header>
-  <StatePanel v-if="!auth.user" :empty="true" title="Войдите в аккаунт" description="Уведомления доступны только владельцу профиля."><RouterLink :to="{name:'auth',query:{next:'/notifications'}}" class="button primary">Войти</RouterLink></StatePanel>
+  <StatePanel kind="profile" v-if="!auth.user" :empty="true" title="Войдите в аккаунт" description="Уведомления доступны только владельцу профиля."><RouterLink :to="{name:'auth',query:{next:'/notifications'}}" class="button primary">Войти</RouterLink></StatePanel>
   <template v-else>
    <p v-if="unreadNotifications!==null" class="notification-count muted small" role="status">{{unreadNotifications?'Непрочитанных: '+unreadNotifications:'Все уведомления прочитаны'}}</p>
-   <StatePanel :loading="notificationLoading&&!notifications.length" :error="notificationError&&!notifications.length?notificationError:undefined" :empty="!notificationLoading&&!notificationError&&!notifications.length" title="Пока нет уведомлений" description="Здесь появятся реакции, подписки и комментарии." @retry="refreshNotifications"/>
+   <StatePanel kind="notifications" :loading="notificationLoading&&!notifications.length" :error="notificationError&&!notifications.length?notificationError:undefined" :empty="!notificationLoading&&!notificationError&&!notifications.length" title="Пока нет уведомлений" description="Здесь появятся реакции, подписки и комментарии." @retry="refreshNotifications"/>
    <ul v-if="notifications.length" class="notification-list" aria-label="События">
     <li v-for="item in notifications" :key="item.id" class="notification-row" :class="{unread:!item.read_at}">
      <RouterLink :to="{name:'profile',params:{id:item.actor.id}}" class="notification-avatar" :aria-label="'Профиль '+item.actor.username"><Avatar :name="item.actor.username" :url="item.actor.avatar_url||undefined" :size="46"/></RouterLink>

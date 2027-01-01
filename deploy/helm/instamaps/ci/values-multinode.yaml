@@ -7,8 +7,12 @@ media:
   singleNode: false
   accessMode: ReadWriteMany
   storageClassName: nfs-rwx
+database:
+  connectionBudget: 96
 backend:
   replicas: 2
+  dbPoolMax: 10
+  wsConnectionLimit: 128
   autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
   disruptionBudget: {enabled: true, maxUnavailable: 1}
 frontend:
@@ -16,6 +20,14 @@ frontend:
   autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
   disruptionBudget: {enabled: true, maxUnavailable: 1}
 worker:
+  replicas: 2
+  concurrency: 2
+  autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
+  disruptionBudget: {enabled: true, maxUnavailable: 1}
+publisher:
+  replicas: 2
+  disruptionBudget: {enabled: true, maxUnavailable: 1}
+dispatcher:
   replicas: 2
   disruptionBudget: {enabled: true, maxUnavailable: 1}
 ingress:
@@ -26,3 +38,4 @@ monitoring:
   serviceMonitor: {enabled: true, interval: 15s, additionalLabels: {release: monitoring}}
   prometheusRule: {enabled: true, additionalLabels: {release: monitoring}}
   grafanaDashboard: {enabled: true, label: grafana_dashboard}
+

@@ -2,7 +2,7 @@
 {{- if not (has .Values.media.accessMode (list "ReadWriteOnce" "ReadWriteMany")) }}{{ fail "media accessMode must be ReadWriteOnce or ReadWriteMany (two workloads share the claim)" }}{{ end -}}
 {{- if eq .Values.media.accessMode "ReadWriteOnce" -}}
   {{- if not .Values.media.singleNode }}{{ fail "ReadWriteOnce requires media.singleNode=true; use RWX for multiple nodes" }}{{ end -}}
-  {{- if or (gt (int .Values.backend.replicas) 1) (gt (int .Values.worker.replicas) 1) .Values.backend.autoscaling.enabled }}{{ fail "RWO media only supports one backend and one worker without backend HPA; use RWX" }}{{ end -}}
+  {{- if or (gt (int .Values.backend.replicas) 1) (gt (int .Values.worker.replicas) 1) .Values.backend.autoscaling.enabled .Values.worker.autoscaling.enabled }}{{ fail "RWO media only supports one backend and one worker without backend/worker HPA; use RWX" }}{{ end -}}
 {{- end -}}
 {{- if and .Values.ingress.enabled (not .Values.ingress.host) }}{{ fail "ingress.host must be set" }}{{ end -}}
 {{- if and .Values.ingress.enabled .Values.ingress.tls.enabled (not .Values.ingress.tls.secretName) }}{{ fail "ingress TLS requires an existing certificate Secret" }}{{ end -}}
@@ -14,7 +14,7 @@
   {{- $v := index $.Values $component -}}
   {{- if lt (int $v.replicas) 1 }}{{ fail (printf "%s.replicas must be positive" $component) }}{{ end -}}
 {{- end -}}
-{{- range $component := list "backend" "frontend" }}
+{{- range $component := list "backend" "frontend" "worker" }}
   {{- $v := index $.Values $component -}}
   {{- if and $v.autoscaling.enabled (or (lt (int $v.autoscaling.minReplicas) 1) (lt (int $v.autoscaling.maxReplicas) (int $v.autoscaling.minReplicas))) }}{{ fail (printf "%s HPA replica bounds invalid" $component) }}{{ end -}}
 {{- end -}}
@@ -50,3 +50,19 @@
     {{- if not (regexMatch "^MEDIA_[A-Z0-9_]+$" (index $cfg $key | default "")) }}{{- fail "storage credential keys must reference MEDIA_* secret environment variables" }}{{- end }}
   {{- end }}
 {{- end }}
+
+
+{{- if or (lt (int .Values.backend.dbPoolMax) 2) (gt (int .Values.backend.dbPoolMax) 64) }}{{ fail "backend.dbPoolMax must be 2..64" }}{{ end -}}
+{{- if or (lt (int .Values.backend.wsConnectionLimit) 8) (gt (int .Values.backend.wsConnectionLimit) 512) }}{{ fail "backend.wsConnectionLimit must be 8..512" }}{{ end -}}
+{{- if or (lt (int .Values.worker.concurrency) 1) (gt (int .Values.worker.concurrency) 32) }}{{ fail "worker.concurrency must be 1..32" }}{{ end -}}
+{{- if lt (int .Values.database.connectionBudget) 0 }}{{ fail "database.connectionBudget must be nonnegative" }}{{ end -}}
+{{- range $component := list "backend" "frontend" "worker" }}
+  {{- $v := index $.Values $component }}
+  {{- if and $v.autoscaling.enabled (or (lt (int $v.autoscaling.targetCPUUtilizationPercentage) 1) (gt (int $v.autoscaling.targetCPUUtilizationPercentage) 100)) }}{{ fail (printf "%s HPA CPU utilization must be 1..100" $component) }}{{ end -}}
+{{- end }}
+{{- if gt (int .Values.database.connectionBudget) 0 }}
+  {{- $plan := include "instamaps.databaseConnectionPlan" . | int }}
+  {{- if gt $plan (int .Values.database.connectionBudget) }}{{ fail (printf "database.connectionBudget (%d) is below the planned peak connection demand (%d); adjust pool, replicas, worker concurrency or DB capacity" (int .Values.database.connectionBudget) $plan) }}{{ end -}}
+{{- end }}
+
+{{- if not (kindIs "bool" .Values.backend.nativeClients) }}{{ fail "backend.nativeClients must be a boolean" }}{{ end -}}

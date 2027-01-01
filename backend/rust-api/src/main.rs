@@ -6,6 +6,8 @@ mod cache;
 mod media;
 mod messages;
 mod notifications;
+mod post_reactions;
+mod native_client;
 mod social;
 mod metrics;
 mod posts;
@@ -113,6 +115,7 @@ fn routes(s: AppState) -> Router {
         .route("/api/v1/notifications/read",post(notifications::mark_read).layer(DefaultBodyLimit::max(1024)))
         .route("/api/v1/conversations", get(messages::list_conversations).post(messages::create_conversation))
         .route("/api/v1/conversations/{id}/messages", get(messages::list_messages).post(messages::send_message))
+        .route("/api/v1/conversations/{cid}/video-notes", post(media::upload_video_note).layer(DefaultBodyLimit::max(media::MAX_NOTE_UPLOAD + 1024 * 1024)))
         .route("/api/v1/conversations/{id}/messages/search", post(messages::search_messages).layer(DefaultBodyLimit::max(4096)))
         .route("/api/v1/conversations/{id}/messages/context", get(messages::message_context))
         .route("/api/v1/conversations/{id}/messages/{message_id}/reaction", axum::routing::put(messages::put_reaction).delete(messages::delete_reaction).layer(DefaultBodyLimit::max(1024)))
@@ -123,6 +126,7 @@ fn routes(s: AppState) -> Router {
         .route("/api/v1/posts/", get(posts::list).post(posts::create))
         .route("/api/v1/posts/{id}", get(posts::detail).patch(posts::update).put(posts::update).delete(posts::remove))
         .route("/api/v1/posts/{id}/like", post(posts::like).delete(posts::unlike))
+        .route("/api/v1/posts/{id}/reaction", axum::routing::put(post_reactions::put).delete(post_reactions::remove).layer(DefaultBodyLimit::max(512)))
         .route("/api/v1/posts/{id}/comments", get(posts::comments).post(posts::comment))
         .route("/api/v1/posts/{id}/comments/{comment_id}", axum::routing::patch(social::edit_comment).delete(social::delete_comment))
         .route("/api/v1/posts/{id}/bookmark", get(social::bookmark_state).post(social::bookmark_post).delete(social::unbookmark_post))
@@ -139,7 +143,8 @@ fn routes(s: AppState) -> Router {
         .layer(middleware::from_fn(telemetry::observe))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
-        .layer(SetResponseHeaderLayer::if_not_present(header::REFERRER_POLICY, HeaderValue::from_static("same-origin")));
+        .layer(SetResponseHeaderLayer::if_not_present(header::REFERRER_POLICY, HeaderValue::from_static("same-origin")))
+        .layer(middleware::from_fn(native_client::cors));
     api.with_state(s)
 }
 

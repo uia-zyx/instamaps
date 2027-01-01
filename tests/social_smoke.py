@@ -78,12 +78,19 @@ def main():
     check_following_feed(owner,friend,stranger,uid,peer_id,outsider['id'])
     from media_video_smoke import check_media_video
     check_media_video(owner,friend,stranger)
+    from post_reactions_smoke import check_post_reactions
+    check_post_reactions(owner,friend,stranger)
     from albums_smoke import check_albums
     check_albums(owner,friend,stranger,uid,pid)
+    if __import__("os").environ.get("INSTAMAPS_NATIVE_CLIENTS")=="1":
+        from native_origin_smoke import check_native_origins
+        check_native_origins(owner)
     from messaging_ws_smoke import check_ws
     check_ws(owner,friend,stranger,cid)
     from message_search_smoke import check_message_search
     search_trace_marker=check_message_search(owner,friend,stranger,cid,outsider["id"],verify_trace=False)
+    from video_note_smoke import check_video_note
+    check_video_note(owner,friend,stranger,cid,outsider["id"])
     # Fixture for two actual browser sessions; only isolated CI test accounts.
     Path('/tmp/instamaps-social-ci-fixture.json').write_text(json.dumps({'owner_email':owner_email,'peer_email':peer_email,'owner_username':me['username'],'peer_username':peer['username'],'password':PASSWORD,'conversation_id':cid,'post_id':pid,'post_title':post['title'],'owner_id':uid,'peer_id':peer_id,'search_trace_marker':search_trace_marker}))
     print('PASS: durable direct messages, permissions, idempotency, paging, read/edit/delete, social follows/bookmarks, comment ownership')

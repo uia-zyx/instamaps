@@ -13,6 +13,8 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 pub(crate) const MAX_UPLOAD:usize=64*1024*1024;
+pub(crate) const MAX_NOTE_UPLOAD:usize=32*1024*1024;
+const MAX_NOTE_DURATION_MS:i32=60_000;
 const MAX_PHOTO_UPLOAD:usize=16*1024*1024;
 const MAX_VIDEO_DURATION:f64=120.0;
 const MAX_INPUT_SIDE:u32=8192;
@@ -128,7 +130,7 @@ fn run_tool(mut command:Command,stdout:Stdio,timeout:Duration)->Result<()> {
         }
     }
 }
-fn probe(dir:&FsPath,input:&FsPath,format:&str)->Result<(i32,i32,i32)>{
+fn probe_info(dir:&FsPath,input:&FsPath,format:&str,recording:bool)->Result<(i32,i32,Option<i32>)>{
     let output=dir.join(format!("probe-{}.json",Uuid::new_v4()));
     let file=std::fs::OpenOptions::new().write(true).create_new(true).open(&output).map_err(|_|ApiError::internal())?;
     let mut c=Command::new("ffprobe");
@@ -138,8 +140,16 @@ fn probe(dir:&FsPath,input:&FsPath,format:&str)->Result<(i32,i32,i32)>{
     run_tool(c,Stdio::from(file),Duration::from_secs(10))?;
     if std::fs::metadata(&output).map_err(|_|ApiError::internal())?.len()>64*1024{return Err(ApiError::bad("Video contains too many streams"));}
     let v:Value=serde_json::from_slice(&std::fs::read(output).map_err(|_|ApiError::internal())?).map_err(|_|ApiError::bad("Invalid video"))?;
-    let duration=v["format"]["duration"].as_str().and_then(|v|v.parse::<f64>().ok()).filter(|v|v.is_finite()&&*v>0.0&&*v<=MAX_VIDEO_DURATION)
-        .ok_or(ApiError::bad("Video duration must be between 0 and 120 seconds"))?;
+    // Streaming MediaRecorder WebM/fragmented MP4 may not write duration
+    // until normalization. Keep all other probe limits, then enforce the
+    // exact note duration on the bounded, normalized MP4 before publication.
+    let duration=v["format"]["duration"].as_str().and_then(|v|v.parse::<f64>().ok());
+    if let Some(duration)=duration{
+        if !duration.is_finite()||duration<=0.0||duration>if recording {60.0}else{MAX_VIDEO_DURATION}{
+            return Err(ApiError::bad(if recording {"Video note must be at most 60 seconds"}else{"Video duration must be between 0 and 120 seconds"}));
+        }
+    }else if !recording{return Err(ApiError::bad("Video duration must be between 0 and 120 seconds"));}
+
     let streams=v["streams"].as_array().ok_or(ApiError::bad("Invalid video streams"))?;
     if streams.len()>2{return Err(ApiError::bad("Only one video and optional audio stream supported"));}
     let video:Vec<_>=streams.iter().filter(|s|s["codec_type"]=="video").collect();
@@ -151,8 +161,12 @@ fn probe(dir:&FsPath,input:&FsPath,format:&str)->Result<(i32,i32,i32)>{
     let h=stream["height"].as_i64().unwrap_or(0);
     if !(2..=1920).contains(&w)||!(2..=1920).contains(&h)||w*h>1920*1080{return Err(ApiError::bad("Video exceeds Full HD pixel limit"));}
     let fps=stream["avg_frame_rate"].as_str().and_then(|r|r.split_once('/')).and_then(|(a,b)|Some(a.parse::<f64>().ok()?/b.parse::<f64>().ok()?)).unwrap_or(0.0);
-    if !fps.is_finite()||fps<=0.0||fps>60.0{return Err(ApiError::bad("Video frame rate must be between 1 and 60 fps"));}
-    Ok((w as i32,h as i32,(duration*1000.0).ceil() as i32))
+    if fps>60.0||(!recording&&(!fps.is_finite()||fps<=0.0)){return Err(ApiError::bad("Video frame rate must be between 1 and 60 fps"));}
+    Ok((w as i32,h as i32,duration.map(|v|(v*1000.0).ceil() as i32)))
+}
+fn probe(dir:&FsPath,input:&FsPath,format:&str)->Result<(i32,i32,i32)>{
+    let (w,h,d)=probe_info(dir,input,format,false)?;
+    Ok((w,h,d.ok_or(ApiError::bad("Missing normalized video duration"))?))
 }
 fn ffmpeg_input(input:&FsPath,format:&str)->Command {
     let mut c=Command::new("ffmpeg");
@@ -160,20 +174,22 @@ fn ffmpeg_input(input:&FsPath,format:&str)->Command {
         "-protocol_whitelist","file","-format_whitelist",format,"-threads","1","-i"]).arg(input);
     c
 }
-fn persist_video(dir:&FsPath,id:Uuid,input:&FsPath,format:&str)->Result<MediaInfo>{
-    let (_,_,input_duration)=probe(dir,input,format)?;
+fn persist_video(dir:&FsPath,id:Uuid,input:&FsPath,format:&str,note:bool)->Result<MediaInfo>{
+    let (_,_,input_duration)=probe_info(dir,input,format,note)?;
     let output=dir.join(name(id,Variant::Video));
     let mut c=ffmpeg_input(input,format);
     // Always normalize; clean container+elementary stream, omit non-A/V streams, tags, chapters and locations.
+    let filter=if note{"crop='trunc(min(iw,ih)/2)*2':'trunc(min(iw,ih)/2)*2',scale='min(720,iw)':'min(720,ih)',setsar=1"}else{"scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"};
     c.args(["-map","0:v:0","-map","0:a:0?","-map_metadata","-1","-map_chapters","-1",
-        "-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1","-filter_threads","1","-threads","2",
+        "-vf",filter,"-filter_threads","1","-threads","2",
         "-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-r","30",
-        "-c:a","aac","-ac","2","-b:a","96k","-t","120","-fs","67108864","-movflags","+faststart","-f","mp4"]).arg(&output);
+        "-c:a","aac","-ac","2","-b:a","96k","-t",if note{"61"}else{"120"},"-fs",if note{"33554432"}else{"67108864"},"-movflags","+faststart","-f","mp4"]).arg(&output);
     run_tool(c,Stdio::null(),Duration::from_secs(180))?;
     let (width,height,duration)=probe(dir,&output,"mov,mp4,m4a,3gp,3g2,mj2")?;
-    if (duration-input_duration).abs()>1000{return Err(ApiError::bad("Encoded video exceeded processing limits"));}
+    if input_duration.is_some_and(|input_duration|(duration-input_duration).abs()>1000)||
+        (note&&(duration>MAX_NOTE_DURATION_MS||width!=height)){return Err(ApiError::bad("Encoded video exceeded processing limits"));}
     let len=std::fs::metadata(&output).map_err(|_|ApiError::internal())?.len();
-    if len==0||len>MAX_UPLOAD as u64{return Err(ApiError::bad("Encoded video exceeds size limit"));}
+    if len==0||len>if note{MAX_NOTE_UPLOAD as u64}else{MAX_UPLOAD as u64}{return Err(ApiError::bad("Encoded video exceeds size limit"));}
     let poster=dir.join("poster.jpg");
     let mut c=ffmpeg_input(&output,"mov,mp4,m4a,3gp,3g2,mj2");
     c.args(["-map","0:v:0","-frames:v","1","-an","-map_metadata","-1","-q:v","3","-threads","1","-f","image2","-update","1"]).arg(&poster);
@@ -187,21 +203,34 @@ fn persist_video(dir:&FsPath,id:Uuid,input:&FsPath,format:&str)->Result<MediaInf
     }
     Ok(MediaInfo{width,height,duration_ms:Some(duration)})
 }
-fn prepare_media(dir:&FsPath,id:Uuid,size:u64)->Result<MediaInfo>{
+fn prepare_media(dir:&FsPath,id:Uuid,size:u64,note:bool)->Result<MediaInfo>{
     use std::io::Read;
     let input=dir.join("input");
     let mut file=std::fs::File::open(&input).map_err(|_|ApiError::internal())?;
     let mut header=[0u8;12]; let n=file.read(&mut header).map_err(|_|ApiError::internal())?;
     // ISO base-media files and EBML WebM only; force demuxer whitelist and local protocol.
-    if n>=8 && &header[4..8]==b"ftyp"{return persist_video(dir,id,&input,"mov,mp4,m4a,3gp,3g2,mj2");}
-    if n>=4 && header[..4]==[0x1a,0x45,0xdf,0xa3]{return persist_video(dir,id,&input,"matroska,webm");}
+    if n>=8 && &header[4..8]==b"ftyp"{return persist_video(dir,id,&input,"mov,mp4,m4a,3gp,3g2,mj2",note);}
+    if n>=4 && header[..4]==[0x1a,0x45,0xdf,0xa3]{return persist_video(dir,id,&input,"matroska,webm",note);}
+    if note{return Err(ApiError::bad("A video note requires MP4 or WebM video"));}
     if size>MAX_PHOTO_UPLOAD as u64{return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE,"Image exceeds upload size limit"));}
     let bytes=std::fs::read(input).map_err(|_|ApiError::internal())?;
     let (width,height)=persist_photo(dir,id,&bytes)?;
     Ok(MediaInfo{width,height,duration_ms:None})
 }
-pub(crate) async fn upload(State(s):State<AppState>,headers:HeaderMap,mut multipart:Multipart)->Result<(StatusCode,Json<Value>)>{
+pub(crate) async fn upload(State(s):State<AppState>,headers:HeaderMap,multipart:Multipart)->Result<(StatusCode,Json<Value>)>{
     let owner=auth::require_user(&s,&headers).await?;
+    upload_for(s,owner,None,multipart).await
+}
+pub(crate) async fn upload_video_note(State(s):State<AppState>,headers:HeaderMap,Path(cid):Path<i64>,multipart:Multipart)->Result<(StatusCode,Json<Value>)>{
+    let owner=auth::require_user(&s,&headers).await?;
+    if !(1..=9_007_199_254_740_991).contains(&cid){return Err(ApiError::bad("Invalid conversation ID"));}
+    let authorized=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM instamaps_v3.conversations c JOIN instamaps_v3.users peer ON peer.id=CASE WHEN c.user_low=$2 THEN c.user_high ELSE c.user_low END AND peer.is_active WHERE c.id=$1 AND $2 IN(c.user_low,c.user_high))")
+        .bind(cid).bind(owner).fetch_one(&s.db).await?;
+    if !authorized{return Err(ApiError::missing());}
+    upload_for(s,owner,Some(cid),multipart).await
+}
+async fn upload_for(s:AppState,owner:i64,chat:Option<i64>,mut multipart:Multipart)->Result<(StatusCode,Json<Value>)>{
+    let note=chat.is_some();
     let permit=s.media_slots.clone().try_acquire_owned().map_err(|_|ApiError::busy())?;
     let temp=TempUpload::create()?;
     let mut size=None;
@@ -212,7 +241,7 @@ pub(crate) async fn upload(State(s):State<AppState>,headers:HeaderMap,mut multip
         let mut total=0u64;
         while let Some(chunk)=field.chunk().await.map_err(|_|ApiError::bad("Invalid multipart data"))? {
             total=total.saturating_add(chunk.len() as u64);
-            if total>MAX_UPLOAD as u64{return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE,"Media exceeds upload size limit"));}
+            if total>if note{MAX_NOTE_UPLOAD as u64}else{MAX_UPLOAD as u64}{return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE,"Media exceeds upload size limit"));}
             file.write_all(&chunk).await.map_err(|_|ApiError::internal())?;
         }
         file.flush().await.map_err(|_|ApiError::internal())?;
@@ -221,7 +250,7 @@ pub(crate) async fn upload(State(s):State<AppState>,headers:HeaderMap,mut multip
     let size=size.ok_or(ApiError::bad("Multipart field 'file' required"))?;
     let id=Uuid::new_v4();
     let (temp,info,_permit)=tokio::task::spawn_blocking(move||{
-        let info=prepare_media(&temp.0,id,size)?;
+        let info=prepare_media(&temp.0,id,size,note)?;
         Ok::<_,ApiError>((temp,info,permit))
     }).await.map_err(|_|ApiError::internal())??;
     let store=s.storage.default_id().to_string();
@@ -236,9 +265,10 @@ pub(crate) async fn upload(State(s):State<AppState>,headers:HeaderMap,mut multip
     // Files are unreachable until database commit. Insert ownership and event in one transaction.
     let prepared:Result<_> = async {
         let mut tx=s.db.begin().await?;
-        sqlx::query("INSERT INTO instamaps_v3.media(id,owner_id,relative_path,width,height,storage_id,kind,mime_type,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-            .bind(id).bind(owner).bind(&relative).bind(info.width).bind(info.height).bind(&store).bind(info.kind()).bind(info.mime()).bind(info.duration_ms).execute(&mut *tx).await?;
-        enqueue(&mut tx,"media.uploaded",json!({"media_id":id,"relative_path":relative,"storage_id":store,"kind":info.kind()})).await?;
+        sqlx::query("INSERT INTO instamaps_v3.media(id,owner_id,relative_path,width,height,storage_id,kind,mime_type,duration_ms,chat_conversation_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+            .bind(id).bind(owner).bind(&relative).bind(info.width).bind(info.height).bind(&store).bind(info.kind()).bind(info.mime()).bind(info.duration_ms).bind(chat).execute(&mut *tx).await?;
+        // Private communication never enters the public-media analysis pipeline.
+        if !note{enqueue(&mut tx,"media.uploaded",json!({"media_id":id,"relative_path":relative,"storage_id":store,"kind":info.kind()})).await?;}
         Ok(tx)
     }.await;
     let tx=match prepared{Ok(tx)=>tx,Err(e)=>{
@@ -264,10 +294,16 @@ pub(crate) async fn serve(State(s):State<AppState>,headers:HeaderMap,Path(filena
     let viewer=auth::viewer(&s,&headers).await?.unwrap_or(0);
     let row=sqlx::query_as::<_,(String,String)>(
         "SELECT m.storage_id,m.kind FROM instamaps_v3.media m JOIN instamaps_v3.users u ON u.id=m.owner_id AND u.is_active
-           WHERE m.id=$1 AND (m.owner_id=$2 OR ($3 AND m.kind='image' AND u.avatar_url=('/media/' || m.id || '-thumb.jpg'))
+           WHERE m.id=$1 AND (
+             (m.chat_conversation_id IS NULL AND (m.owner_id=$2 OR ($3 AND m.kind='image' AND u.avatar_url=('/media/' || m.id || '-thumb.jpg'))
              OR EXISTS(SELECT 1 FROM instamaps_v3.post_images pi JOIN instamaps_v3.posts p ON p.id=pi.post_id
                 JOIN instamaps_v3.users pu ON pu.id=p.author_id AND pu.is_active
-                WHERE pi.media_id=m.id AND p.status='published'))")
+                WHERE pi.media_id=m.id AND p.status='published')))
+             OR (m.chat_conversation_id IS NOT NULL AND EXISTS(SELECT 1 FROM instamaps_v3.conversations c
+                WHERE c.id=m.chat_conversation_id AND $2 IN(c.user_low,c.user_high)
+                  AND (EXISTS(SELECT 1 FROM instamaps_v3.messages msg WHERE msg.video_note_id=m.id
+                       AND msg.conversation_id=c.id AND msg.sender_id=m.owner_id AND msg.deleted_at IS NULL)
+                    OR (m.owner_id=$2 AND NOT EXISTS(SELECT 1 FROM instamaps_v3.messages msg WHERE msg.video_note_id=m.id)))))")
         .bind(id).bind(viewer).bind(variant==Variant::Thumb).fetch_optional(&s.db).await?.ok_or_else(ApiError::missing)?;
     let (store,kind)=row;
     if (variant==Variant::Video && kind!="video")||(variant==Variant::Full&&kind!="image"){return Err(ApiError::missing());}

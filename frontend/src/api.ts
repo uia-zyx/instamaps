@@ -7,7 +7,7 @@ export type Comment = {id:string|number;userId:string|number;user:string;text:st
 export type Post = {
   id:number; title:string;description?:string;status:'draft'|'published'|'archived';
   images:Media[];author:User;location?:Location|null;place_name?:string;views:number;
-  likes_count:number;liked_by_me?:boolean;category?:string;tags?:string[];
+  likes_count:number;liked_by_me?:boolean;reactions?:{emoji:string;count:number}[];my_reaction?:string|null;category?:string;tags?:string[];
   comments?:Comment[];created_at:string;is_edited?:boolean
 }
 export type PostInput = {
@@ -16,16 +16,28 @@ export type PostInput = {
 }
 export type PostQuery = { title?:string; bbox?:string; author_id?:number; offset?:number; limit?:number; status?:Post['status']; following?:boolean }
 export type PostPage = {posts:Post[];total_count:number;total_pages:number}
-const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/,'')
-const session = reactive<{token:string;user:User|null;ready:boolean}>({token:sessionStorage.getItem('instamaps.session')||'',user:null,ready:false})
+export const nativeApp=import.meta.env.VITE_NATIVE_APP==='1'
+function configuredBase():string{
+ const raw=(import.meta.env.VITE_API_URL||'').trim().replace(/\/$/,'')
+ if(!nativeApp)return raw
+ try{const parsed=new URL(raw);if(parsed.protocol==='https:'&&parsed.pathname==='/'&&!parsed.username&&!parsed.password&&!parsed.search&&!parsed.hash)return parsed.origin}catch{}
+ throw new Error('В мобильной сборке нужен HTTPS-адрес API')
+}
+const base=configuredBase()
+function readSession(){try{return sessionStorage.getItem('instamaps.session')||''}catch{return ''}}
+const session = reactive<{token:string;user:User|null;ready:boolean}>({token:readSession(),user:null,ready:false})
+// Requests must remain on the configured gateway; never attach a bearer
+// token to a protocol-relative address or a URL supplied by a media record.
+export function apiURL(path:string){if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\'))throw new Error('Недопустимый путь API');return base+path}
+export function publicPageURL(path:string){if(!path.startsWith('/')||path.startsWith('//'))throw new Error('Недопустимый путь страницы');return new URL(path,nativeApp?base:window.location.origin).href}
+
 export const auth = readonly(session)
 export class ApiError extends Error {
   constructor(public status:number,message:string) { super(message) }
 }
 function setToken(token:string) {
   session.token=token
-  if (token) sessionStorage.setItem('instamaps.session',token)
-  else sessionStorage.removeItem('instamaps.session')
+  try{if(token)sessionStorage.setItem('instamaps.session',token);else sessionStorage.removeItem('instamaps.session')}catch{/* In-memory session remains available if the platform storage is blocked. */}
 }
 export function logout(){ setToken(''); session.user=null; session.ready=true }
 export async function request<T>(path:string,init:RequestInit={}):Promise<T> {
@@ -34,7 +46,7 @@ export async function request<T>(path:string,init:RequestInit={}):Promise<T> {
   if(requestToken) headers.set('Authorization','Bearer '+requestToken)
   if(init.body && !(init.body instanceof FormData)) headers.set('Content-Type','application/json')
   let res:Response
-  try { res=await fetch(base+path,{...init,headers,credentials:'same-origin'}) }
+  try { res=await fetch(apiURL(path),{...init,headers,credentials:nativeApp?'omit':'same-origin',redirect:nativeApp?'error':init.redirect}) }
   catch(e) { if(e instanceof DOMException && e.name==='AbortError') throw e; throw new ApiError(0,'Не удалось связаться с сервером. Проверьте подключение.') }
   if(!res.ok){
     let detail=''
@@ -73,15 +85,15 @@ export const getComments=(id:number)=>request<Comment[]>('/api/v1/posts/'+id+'/c
 export const addComment=(id:number,text:string)=>request<Comment>('/api/v1/posts/'+id+'/comments',json('POST',{text}))
 export const setLike=(id:number,liked:boolean)=>request<unknown>('/api/v1/posts/'+id+'/like',{method:liked?'POST':'DELETE'})
 export function uploadMedia(file:File){const form=new FormData();form.append('file',file);return request<Media>('/api/v1/media',{method:'POST',body:form})}
-export function mediaURL(path?:string){if(!path)return '';if(path.startsWith('/'))return base+path;return path}
+export function mediaURL(path?:string){if(!path)return '';if(path.startsWith('/')&&!path.startsWith('//'))return apiURL(path);return path}
 export async function privateMedia(path:string,signal:AbortSignal){
   if(!session.token||!path.startsWith('/media/'))return null
-  const res=await fetch(base+path,{headers:{Authorization:'Bearer '+session.token},signal})
+  const res=await fetch(apiURL(path),{headers:{Authorization:'Bearer '+session.token},signal,credentials:nativeApp?'omit':'same-origin',redirect:'error'})
   if(!res.ok || !res.headers.get('content-type')?.startsWith('image/'))return null
   return URL.createObjectURL(await res.blob())
 }
 export function apiWebSocketURL(path:string){
-  const url=new URL(base+path,window.location.href)
+  const url=new URL(apiURL(path),window.location.href)
   if(url.protocol==='http:')url.protocol='ws:'
   else if(url.protocol==='https:')url.protocol='wss:'
   else if(url.protocol!=='ws:'&&url.protocol!=='wss:')throw new Error('Недопустимый адрес WebSocket')
